@@ -138,6 +138,9 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"search.label": "搜索模型",
 			"search.placeholder": "按 ID、名称或 provider 过滤",
 			"search.empty": "没有匹配的模型",
+			"catalog.filter": "在这个 provider 里过滤",
+			"catalog.groupMeta": "{count} 个模型",
+			"catalog.copyGroup": "复制该组 ID",
 			"recent.title": "调用总览",
 			"recent.time": "时间",
 			"recent.model": "模型",
@@ -376,6 +379,9 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"search.label": "Search models",
 			"search.placeholder": "Filter by ID, name, or provider",
 			"search.empty": "No matching model",
+			"catalog.filter": "Filter within this provider",
+			"catalog.groupMeta": "{count} models",
+			"catalog.copyGroup": "Copy this group",
 			"recent.title": "Call overview",
 			"recent.time": "Time",
 			"recent.model": "Model",
@@ -534,54 +540,99 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	/* Control-height ladder. One height per role instead of a height per
 	   component, so a row of mixed controls lines up by construction. */
 	--gw-ctl-h: 28px; --gw-ctl-h-sm: 24px; --gw-ctl-h-xs: 22px;
+	/* The host draws every corner as a Windows-11 superellipse by default
+	   (body sets --dsw-corner-shape: superellipse(1.5) and a universal rule
+	   feeds it to every element and pseudo-element). The design was drawn with
+	   ordinary circular corners, and a 50% radius under that superellipse
+	   renders as a rounded square instead of the design's perfect circles.
+	   Overriding the variable here — rather than per selector — restores the
+	   design's corner shape for the whole plugin, pseudo-elements included. */
+	--dsw-corner-shape: round;
 	display: block; height: 100%; overflow: auto;
 }
 [${STYLE_ATTR}] * { box-sizing: border-box; }
 [${STYLE_ATTR}] .gw-page {
-	max-width: 1040px; margin: 0 auto; padding: 0 var(--gw-s5) 56px;
+	/* The design is a 1010px-wide column (966px of content), centred in
+	   whatever the host gives us. The mock's own screenshot was painted at that
+	   width — the page box is 1010 with 22px side padding — so anything else
+	   reflows every line a little and makes details look "off" even when the
+	   rules match. */
+	max-width: 1010px; margin: 0 auto; padding: 20px 22px 26px;
 	color: var(--dsw-alias-label-primary);
-	font: var(--dsw-font-xs-13);
+	font-size: 13px; line-height: 1.5;
 }
 
-/* ---- sticky header ---- */
+/* ---- header ---- */
 [${STYLE_ATTR}] .gw-head {
-	position: sticky; top: 0; z-index: 2;
-	display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gw-s4);
-	margin: 0 calc(var(--gw-s5) * -1) var(--gw-s4);
-	padding: var(--gw-s4) var(--gw-s5);
-	background: var(--dsw-alias-bg-base);
-	border-bottom: 1px solid var(--dsw-alias-border-l1);
+	display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gw-s3);
+	margin: 0 0 var(--gw-s4);
 }
-[${STYLE_ATTR}] .gw-brand { display: flex; align-items: center; gap: var(--gw-s3); min-width: 0; }
+[${STYLE_ATTR}] .gw-brand { display: flex; align-items: flex-start; gap: var(--gw-s3); min-width: 0; }
 [${STYLE_ATTR}] .gw-logo {
-	width: 34px; height: 34px; flex: none;
+	width: 30px; height: 30px; flex: none;
 	display: inline-flex; align-items: center; justify-content: center;
-	border-radius: var(--dsw-radius-md);
-	background: var(--dsw-alias-state-business-tertiary);
-	color: var(--dsw-alias-state-business-primary);
-	font-weight: 700; font-size: 15px;
+	border-radius: 9px;
+	background: linear-gradient(150deg, var(--dsw-alias-state-business-primary), var(--dsw-alias-state-business-tertiary));
+	color: var(--dsw-alias-label-primary);
+	font-weight: 700; font-size: 13px;
 }
 [${STYLE_ATTR}] .gw-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-[${STYLE_ATTR}] .gw-title { margin: 0; font: var(--dsw-font-s-14); font-weight: 600; line-height: 1.35; }
-[${STYLE_ATTR}] .gw-sub { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.45; }
+[${STYLE_ATTR}] .gw-title { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 1.5; letter-spacing: .1px; }
+[${STYLE_ATTR}] .gw-sub { margin: 0; color: var(--dsw-alias-label-caption); font-size: 12px; line-height: 1.5; }
 [${STYLE_ATTR}] .gw-head-actions { display: flex; align-items: center; gap: var(--gw-s2); flex: none; }
 
-/* ---- status pill ---- */
+/* ---- status pill: a green wash while running, a red one when stopped ---- */
 [${STYLE_ATTR}] .gw-pill {
+	position: relative; isolation: isolate;
 	display: inline-flex; align-items: center; gap: 6px;
-	padding: 3px 10px; border-radius: 999px;
-	border: 1px solid var(--dsw-alias-border-l2);
-	background: var(--dsw-alias-bg-layer-2);
+	height: 28px; padding: 0 11px; border-radius: 999px;
+	border: 1px solid var(--dsw-alias-border-l3);
 	color: var(--dsw-alias-label-secondary);
 	font-size: 12px; white-space: nowrap;
 }
+[${STYLE_ATTR}] .gw-pill.is-on {
+	color: var(--dsw-alias-state-success-primary);
+	border-color: transparent;
+}
+[${STYLE_ATTR}] .gw-pill.is-on::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-success-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-pill.is-on::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-success-primary); opacity: 0.35;
+}
+[${STYLE_ATTR}] .gw-pill.is-bad {
+	color: var(--dsw-alias-state-error-primary);
+	border-color: transparent;
+}
+[${STYLE_ATTR}] .gw-pill.is-bad::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-error-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-pill.is-bad::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-error-primary); opacity: 0.35;
+}
 [${STYLE_ATTR}] .gw-dot {
-	width: 7px; height: 7px; border-radius: 50%; flex: none;
+	width: 6px; height: 6px; border-radius: 50%; flex: none;
 	background: var(--dsw-alias-state-idle-primary);
 }
 [${STYLE_ATTR}] .gw-dot.is-on { background: var(--dsw-alias-state-success-primary); }
 [${STYLE_ATTR}] .gw-dot.is-bad { background: var(--dsw-alias-state-error-primary); }
 [${STYLE_ATTR}] .gw-dot.is-warn { background: var(--dsw-alias-state-warn-primary); }
+/* The running dot carries a faint same-colour halo in the design. Scoped to the
+   pill: the status bar and list dots have no halo. */
+[${STYLE_ATTR}] .gw-pill.is-on .gw-dot { position: relative; isolation: isolate; }
+[${STYLE_ATTR}] .gw-pill.is-on .gw-dot::after {
+	content: ""; position: absolute; inset: -3px; z-index: -1;
+	border-radius: 50%; pointer-events: none;
+	background: currentColor; opacity: 0.16;
+}
 
 /* ---- buttons ----
    Heights come from the --gw-ctl-* ladder rather than from padding, so a button
@@ -593,7 +644,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	height: var(--gw-ctl-h); padding: 0 12px;
 	border-radius: var(--dsw-radius-sm);
 	border: 1px solid var(--dsw-alias-border-l3);
-	background: var(--dsw-alias-bg-layer-1);
+	background: var(--dsw-alias-bg-layer-2);
 	color: var(--dsw-alias-label-primary);
 	white-space: nowrap;
 	transition: background .12s ease, border-color .12s ease;
@@ -602,7 +653,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-btn:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: 2px; }
 [${STYLE_ATTR}] .gw-btn:disabled { opacity: .55; cursor: default; }
 [${STYLE_ATTR}] .gw-btn.is-primary {
-	border-color: transparent;
+	border-color: var(--dsw-alias-state-business-primary);
 	background: var(--dsw-alias-state-business-primary);
 	color: var(--dsw-alias-label-primary-foreground);
 }
@@ -612,7 +663,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	color: var(--dsw-alias-state-business-primary);
 }
 [${STYLE_ATTR}] .gw-btn.is-quiet:hover { background: var(--dsw-alias-interactive-bg-hover); }
-[${STYLE_ATTR}] .gw-btn.is-danger { color: var(--dsw-alias-state-error-primary); border-color: transparent; background: transparent; }
+[${STYLE_ATTR}] .gw-btn.is-danger { color: var(--dsw-alias-state-error-primary); }
 [${STYLE_ATTR}] .gw-btn.is-danger:hover { background: var(--dsw-alias-interactive-bg-hover); }
 [${STYLE_ATTR}] .gw-btn.is-sm { height: var(--gw-ctl-h-sm); padding: 0 10px; font-size: 11.5px; }
 
@@ -620,18 +671,18 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-tabs {
 	display: flex; gap: 4px; padding: 4px;
 	margin-bottom: var(--gw-s4);
-	border: 1px solid var(--dsw-alias-border-l2);
+	border: 1px solid var(--dsw-alias-border-l1);
 	border-radius: var(--dsw-radius-md);
-	background: var(--dsw-alias-bg-layer-2);
+	background: var(--dsw-alias-bg-layer-1);
 }
 [${STYLE_ATTR}] .gw-tab {
 	appearance: none; font: inherit; cursor: pointer; flex: 1 1 0;
 	display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-	height: var(--gw-ctl-h); padding: 0 8px;
+	height: 32px; padding: 0 8px;
 	border: 0; border-radius: var(--dsw-radius-sm);
 	background: transparent;
-	color: var(--dsw-alias-label-tertiary);
-	font-size: 12.5px; font-weight: 500;
+	color: var(--dsw-alias-label-secondary);
+	font-size: 12.5px; font-weight: 400;
 	white-space: nowrap;
 	transition: color .15s ease, background .15s ease;
 }
@@ -639,17 +690,18 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-tab:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: -1px; }
 [${STYLE_ATTR}] .gw-tab.is-active {
 	color: var(--dsw-alias-label-primary);
-	background: var(--dsw-alias-bg-layer-1);
-	box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+	font-weight: 600;
+	background: var(--dsw-alias-bg-layer-3);
 }
-[${STYLE_ATTR}] .gw-tab-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--dsw-alias-label-caption); }
+[${STYLE_ATTR}] .gw-tab-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--dsw-alias-label-caption); }
 [${STYLE_ATTR}] .gw-tab-dot.is-ok { background: var(--dsw-alias-state-success-primary); }
 [${STYLE_ATTR}] .gw-tab-dot.is-warn { background: var(--dsw-alias-state-warn-primary); }
 [${STYLE_ATTR}] .gw-tab-dot.is-bad { background: var(--dsw-alias-state-error-primary); }
 [${STYLE_ATTR}] .gw-tab-dot.is-brand { background: var(--dsw-alias-state-business-primary); }
 [${STYLE_ATTR}] .gw-tab-n {
-	font-size: 11px; font-weight: 600;
-	padding: 0 6px; border-radius: 999px;
+	font-size: 10.5px; font-weight: 600;
+	line-height: 16px; min-width: 17px; height: 16px; padding: 0 5px;
+	border-radius: 999px;
 	background: var(--dsw-alias-bg-layer-3);
 	color: var(--dsw-alias-label-secondary);
 	font-variant-numeric: tabular-nums;
@@ -666,24 +718,27 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	min-width: 0;
 	padding: var(--gw-s3) var(--gw-s4);
 	border-radius: var(--dsw-radius-md);
-	border: 1px solid var(--dsw-alias-border-l2);
+	border: 1px solid var(--dsw-alias-border-l1);
 	background: var(--dsw-alias-bg-layer-1);
 }
 [${STYLE_ATTR}] .gw-sec { display: flex; flex-direction: column; gap: var(--gw-s3); }
 [${STYLE_ATTR}] .gw-sec-head {
 	display: flex; align-items: flex-start; justify-content: space-between;
 	gap: var(--gw-s3); flex-wrap: wrap;
+	/* The design leaves 14px between the description and the toolbar below it,
+	   while the rest of the stack breathes at 12; the extra 2px lives here. */
+	margin-bottom: 2px;
 }
-[${STYLE_ATTR}] .gw-sec-titles { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+[${STYLE_ATTR}] .gw-sec-titles { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* Title and its one-line hint share a row so the hint reads as a caption to the
    heading rather than as a second paragraph competing with the description. */
-[${STYLE_ATTR}] .gw-sec-title-row { display: flex; align-items: baseline; gap: var(--gw-s2); flex-wrap: wrap; min-width: 0; }
+[${STYLE_ATTR}] .gw-sec-title-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
 [${STYLE_ATTR}] .gw-sec-inline-hint { font-size: 11.5px; color: var(--dsw-alias-label-caption); }
 [${STYLE_ATTR}] .gw-sec-title {
 	margin: 0; display: inline-flex; align-items: center; gap: var(--gw-s2);
-	font: var(--dsw-font-s-14); font-weight: 600; line-height: 1.35;
+	font-size: 14px; font-weight: 700; line-height: 1.5;
 }
-[${STYLE_ATTR}] .gw-sec-sub { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 1.55; }
+[${STYLE_ATTR}] .gw-sec-sub { margin: 0; color: var(--dsw-alias-label-caption); font-size: 12px; line-height: 1.65; }
 [${STYLE_ATTR}] .gw-sec-side { display: flex; align-items: center; gap: var(--gw-s2); flex-wrap: wrap; }
 [${STYLE_ATTR}] .gw-tag {
 	display: inline-flex; align-items: center; gap: 4px;
@@ -898,7 +953,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
    space under each target for the reason it was skipped. */
 [${STYLE_ATTR}] .gw-routes-split {
 	display: grid; grid-template-columns: 232px minmax(0, 1fr);
-	gap: var(--gw-s2); align-items: start;
+	gap: var(--gw-s3); align-items: start;
 }
 /* Badge left, actions right, on their own row. Sharing the heading row put the
    buttons under the description as soon as the text wrapped, which read as a
@@ -913,7 +968,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-ritem {
 	display: flex; align-items: center; gap: var(--gw-s2);
 	padding: 9px 10px; min-width: 0;
-	border-radius: var(--dsw-radius-sm);
+	border-radius: 7px;
 	border: 1px solid transparent;
 	background: transparent; color: inherit; font: inherit;
 	text-align: left; cursor: pointer;
@@ -926,13 +981,22 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
    the selection into a violet block whose label could not be read. */
 [${STYLE_ATTR}] .gw-ritem.is-active {
 	position: relative; isolation: isolate;
-	background: var(--dsw-alias-bg-layer-2);
-	border-color: var(--dsw-alias-state-business-primary);
+	background: transparent;
+	border-color: transparent;
 }
 [${STYLE_ATTR}] .gw-ritem.is-active::before {
 	content: ""; position: absolute; inset: 0; z-index: -1;
 	border-radius: inherit; pointer-events: none;
-	background: var(--dsw-alias-state-business-primary); opacity: 0.12;
+	background: var(--dsw-alias-state-business-primary); opacity: 0.14;
+}
+/* The design's 40%-opacity brand edge; the opaque token would shout. The
+   overlay sits on the border box (inset -1px), not the padding box an
+   absolutely positioned child defaults to, or the drawn edge lands one pixel
+   inside the real one. */
+[${STYLE_ATTR}] .gw-ritem.is-active::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.4;
 }
 [${STYLE_ATTR}] .gw-ritem-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--dsw-alias-state-idle-primary); }
 [${STYLE_ATTR}] .gw-ritem-dot.is-ok { background: var(--dsw-alias-state-success-primary); }
@@ -940,27 +1004,27 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-ritem-dot.is-brand { background: var(--dsw-alias-state-business-primary); }
 [${STYLE_ATTR}] .gw-ritem-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
 [${STYLE_ATTR}] .gw-ritem-alias {
-	font-family: var(--dsw-font-mono); font-size: 12.5px;
+	font-family: var(--dsw-font-mono); font-size: 12px;
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 [${STYLE_ATTR}] .gw-ritem.is-active .gw-ritem-alias { font-weight: 600; }
-[${STYLE_ATTR}] .gw-ritem-meta { font-size: 10.5px; color: var(--dsw-alias-label-tertiary); }
+[${STYLE_ATTR}] .gw-ritem-meta { font-size: 10.5px; color: var(--dsw-alias-label-caption); }
 [${STYLE_ATTR}] .gw-ritem-n {
-	flex: none; font-size: 12px; color: var(--dsw-alias-label-tertiary);
+	flex: none; font-size: 10.5px; color: var(--dsw-alias-label-caption);
 	font-variant-numeric: tabular-nums;
 }
 
-[${STYLE_ATTR}] .gw-routes-detail { display: flex; flex-direction: column; min-width: 0; }
+[${STYLE_ATTR}] .gw-routes-detail { display: flex; flex-direction: column; min-width: 0; padding: 0; }
 [${STYLE_ATTR}] .gw-dhead {
-	display: flex; align-items: center; gap: var(--gw-s2);
+	display: flex; align-items: center; gap: 10px;
 	padding: 13px var(--gw-s4);
-	border-bottom: 1px solid var(--dsw-alias-border-l2);
+	border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
 [${STYLE_ATTR}] .gw-dhead-alias {
 	font-family: var(--dsw-font-mono); font-size: 15px; font-weight: 600;
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-[${STYLE_ATTR}] .gw-dhead-actions { margin-left: auto; display: flex; gap: var(--gw-s2); flex: none; }
+[${STYLE_ATTR}] .gw-dhead-actions { margin-left: auto; display: flex; gap: 7px; flex: none; }
 
 /* Why the cursor is where it is. The steps can show the order; only this can
    say that the first target refused and that is why the third one is serving.
@@ -972,8 +1036,8 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	margin: var(--gw-s3) var(--gw-s4) 0;
 	padding: 9px 11px;
 	border-radius: var(--dsw-radius-sm);
-	border: 1px solid var(--dsw-alias-border-l2);
-	background: var(--dsw-alias-bg-layer-2);
+	border: 1px solid transparent;
+	background: transparent;
 	color: var(--dsw-alias-label-secondary);
 	font-size: 11.5px; line-height: 1.6;
 }
@@ -988,6 +1052,13 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	border-radius: inherit; pointer-events: none;
 	background: var(--dsw-alias-state-business-primary); opacity: 0.1;
 }
+/* The design draws the edge at 30% brand; the opaque token would be a hard
+   blue outline, so it rides on its own layer instead. */
+[${STYLE_ATTR}] .gw-dnote::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.3;
+}
 [${STYLE_ATTR}] .gw-dnote-ico { color: var(--dsw-alias-state-business-primary); flex: none; }
 [${STYLE_ATTR}] .gw-dnote code {
 	font-family: var(--dsw-font-mono); font-size: 11px;
@@ -996,7 +1067,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 
 /* Vertical order: the rail makes "falls through to" explicit without an arrow
    per row, and the note under each target has somewhere to live. */
-[${STYLE_ATTR}] .gw-steps { padding: var(--gw-s3) var(--gw-s4) 2px; display: grid; gap: 0; }
+[${STYLE_ATTR}] .gw-steps { padding: var(--gw-s3) var(--gw-s4) 4px; display: grid; gap: 0; }
 [${STYLE_ATTR}] .gw-step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; }
 [${STYLE_ATTR}] .gw-step-rail { display: flex; flex-direction: column; align-items: center; }
 /* Every number is a filled disc, as the design draws it. They were hollow
@@ -1009,12 +1080,12 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	font-size: 10px; font-weight: 600;
 	border: 1px solid var(--dsw-alias-border-l3);
 	background: var(--dsw-alias-bg-layer-3);
-	color: var(--dsw-alias-label-tertiary);
+	color: var(--dsw-alias-label-secondary);
 	font-variant-numeric: tabular-nums;
 }
 [${STYLE_ATTR}] .gw-step-line {
 	width: 1px; flex: 1 1 auto; min-height: 12px;
-	background: var(--dsw-alias-border-l2); margin: 3px 0;
+	background: var(--dsw-alias-border-l3); margin: 3px 0;
 }
 [${STYLE_ATTR}] .gw-step-body { padding-bottom: var(--gw-s3); min-width: 0; }
 [${STYLE_ATTR}] .gw-step-row { display: flex; align-items: center; gap: var(--gw-s2); min-width: 0; }
@@ -1024,45 +1095,83 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 }
 [${STYLE_ATTR}] .gw-step-note {
 	margin-top: 3px; font-size: 11px;
-	color: var(--dsw-alias-label-tertiary); line-height: 1.55;
+	color: var(--dsw-alias-label-caption); line-height: 1.5;
+	/* One line, like the design: a raw upstream sentence can run to several
+	   lines and turn a 49.5px step into a paragraph, breaking the rhythm of the
+	   rail. The full text stays in the title. */
+	white-space: nowrap;
 	overflow: hidden; text-overflow: ellipsis;
 }
 /* Notes stay neutral. The design tints the tag and the number, not the sentence:
    a column of red prose reads as an alarm rather than as an explanation. */
-[${STYLE_ATTR}] .gw-step-note.is-bad { color: var(--dsw-alias-label-tertiary); }
+[${STYLE_ATTR}] .gw-step-note.is-bad { color: var(--dsw-alias-label-caption); }
 
 [${STYLE_ATTR}] .gw-step-tag {
-	flex: none; font-size: 10.5px; line-height: 18px; padding: 0 7px;
-	border-radius: var(--dsw-radius-xs); white-space: nowrap;
-	border: 1px solid var(--dsw-alias-border-l3);
+	position: relative; isolation: isolate;
+	display: inline-block;
+	flex: none; font-size: 10.5px; line-height: 17px;
+	height: 18px; padding: 0 6px;
+	border-radius: 4px; white-space: nowrap;
+	border: 1px solid transparent;
 	color: var(--dsw-alias-label-tertiary);
 }
+/* An ordinary fallback target is a plain outlined chip in the design; without
+   this rule the 备用 tags rendered as bare text with no box at all. */
+[${STYLE_ATTR}] .gw-step-tag.is-idle {
+	color: var(--dsw-alias-label-caption);
+	border-color: var(--dsw-alias-border-l3);
+}
+/* Every tinted tag is a wash behind the text plus a border in the same colour,
+   which is how the design draws them. Solid brand fills are reserved for the
+   step discs, where a glyph has to stay legible on top. The border rides on an
+   ::after layer so it can keep the design's alpha without a literal colour. */
 [${STYLE_ATTR}] .gw-step-tag.is-primary {
 	color: var(--dsw-alias-state-business-primary);
-	background: var(--dsw-alias-bg-layer-2);
-	border-color: transparent;
+}
+[${STYLE_ATTR}] .gw-step-tag.is-primary::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-business-primary); opacity: 0.14;
+}
+[${STYLE_ATTR}] .gw-step-tag.is-primary::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.4;
 }
 [${STYLE_ATTR}] .gw-step-tag.is-cursor {
-	color: var(--dsw-alias-label-primary-foreground);
-	background: var(--dsw-alias-state-business-primary);
-	border-color: transparent;
+	color: var(--dsw-alias-label-secondary);
+}
+[${STYLE_ATTR}] .gw-step-tag.is-cursor::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-business-primary); opacity: 0.2;
+}
+[${STYLE_ATTR}] .gw-step-tag.is-cursor::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.6;
 }
 [${STYLE_ATTR}] .gw-step-tag.is-bad,
 [${STYLE_ATTR}] .gw-step-tag.is-gone {
 	color: var(--dsw-alias-state-error-primary);
-	border-color: var(--dsw-alias-state-error-primary);
-	background: var(--dsw-alias-bg-layer-2);
 }
-/* A faulting target is the loudest thing on the page: it is costing a round-trip
-   on every request, so its number is filled the same red as the tag beside it.
-   Only the step the next request starts at is filled blue — hop 1 used to carry
-   that fill, which was wrong the moment a failover moved the cursor past it. */
+[${STYLE_ATTR}] .gw-step-tag.is-bad::before,
+[${STYLE_ATTR}] .gw-step-tag.is-gone::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-error-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-step-tag.is-bad::after,
+[${STYLE_ATTR}] .gw-step-tag.is-gone::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-error-primary); opacity: 0.4;
+}
 [${STYLE_ATTR}] .gw-step.is-fault .gw-step-idx {
 	background: var(--dsw-alias-state-error-primary);
 	border-color: transparent;
-	color: var(--dsw-alias-label-primary-foreground);
+	color: var(--dsw-alias-label-on-color);
 }
-[${STYLE_ATTR}] .gw-step.is-fault .gw-step-id { color: var(--dsw-alias-state-error-primary); }
 /* The primary target is a filled disc too, and the cursor gets a soft halo so
    "first choice" and "the one the next request starts at" are distinguishable
    when they are the same step. The halo is a low-opacity pseudo-element rather
@@ -1071,19 +1180,24 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-step-idx.is-first {
 	border-color: transparent;
 	background: var(--dsw-alias-state-business-primary);
-	color: var(--dsw-alias-label-primary-foreground);
+	color: var(--dsw-alias-label-on-color);
 }
 [${STYLE_ATTR}] .gw-step-idx.is-cursor {
 	position: relative; isolation: isolate;
 	border-color: transparent;
 	background: var(--dsw-alias-state-business-primary);
-	color: var(--dsw-alias-label-primary-foreground);
-	box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
+	color: var(--dsw-alias-label-on-color);
 }
+/* The design marks the cursor with a 4px halo in the accent at 22% — a
+   box-shadow, in the mock. A box-shadow would need a literal rgba, which the
+   stylesheet may not write, so the halo is a 4px ring on a pseudo-element:
+   same geometry (the ring's inner edge sits on the disc's border box), same
+   alpha, and with the corner-shape override above it stays a circle. */
 [${STYLE_ATTR}] .gw-step-idx.is-cursor::after {
-	content: ""; position: absolute; inset: -4px; z-index: -1;
+	content: ""; position: absolute; inset: -5px; z-index: -1;
 	border-radius: 50%; pointer-events: none;
-	background: var(--dsw-alias-state-business-primary); opacity: 0.22;
+	border: 4px solid var(--dsw-alias-state-business-primary);
+	opacity: 0.22;
 }
 [${STYLE_ATTR}] .gw-step.is-gone .gw-step-id {
 	color: var(--dsw-alias-label-caption);
@@ -1098,7 +1212,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-dfoot {
 	display: flex; align-items: center; gap: var(--gw-s2);
 	margin-top: auto; padding: 11px var(--gw-s4);
-	border-top: 1px solid var(--dsw-alias-border-l2);
+	border-top: 1px solid var(--dsw-alias-border-l1);
 	font-size: 11.5px; color: var(--dsw-alias-label-caption);
 }
 [${STYLE_ATTR}] .gw-dfoot-warn { color: var(--dsw-alias-state-warn-label); }
@@ -1106,26 +1220,55 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 
 /* ---- badges ---- */
 [${STYLE_ATTR}] .gw-badge {
-	display: inline-flex; align-items: center; gap: 4px;
-	padding: 1px 8px; border-radius: 999px;
+	position: relative; isolation: isolate;
+	display: inline-block;
+	height: 19px; padding: 0 7px; border-radius: 999px;
+	line-height: 18px;
 	border: 1px solid transparent;
-	background: var(--dsw-alias-bg-layer-2);
+	background: transparent;
 	font-size: 11px; white-space: nowrap;
 }
 [${STYLE_ATTR}] .gw-badge-dot { width: 5px; height: 5px; border-radius: 50%; flex: none; background: currentColor; }
+/* Tinted badges are a wash plus a same-colour edge, the way the design draws
+   them; a solid success/warn fill made the text fight the background. */
 [${STYLE_ATTR}] .gw-badge.is-ok {
 	color: var(--dsw-alias-state-success-primary);
-	border-color: var(--dsw-alias-state-success-secondary);
-	background: var(--dsw-alias-state-success-tertiary);
+}
+[${STYLE_ATTR}] .gw-badge.is-ok::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-success-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-badge.is-ok::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-success-primary); opacity: 0.4;
 }
 [${STYLE_ATTR}] .gw-badge.is-bad {
 	color: var(--dsw-alias-state-error-primary);
-	border-color: var(--dsw-alias-state-error-primary);
+}
+[${STYLE_ATTR}] .gw-badge.is-bad::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-error-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-badge.is-bad::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-error-primary); opacity: 0.4;
 }
 [${STYLE_ATTR}] .gw-badge.is-warn {
-	color: var(--dsw-alias-state-warn-label);
-	border-color: var(--dsw-alias-state-warn-primary);
-	background: var(--dsw-alias-state-warn-tertiary);
+	color: var(--dsw-alias-state-warn-primary);
+}
+[${STYLE_ATTR}] .gw-badge.is-warn::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-warn-primary); opacity: 0.13;
+}
+[${STYLE_ATTR}] .gw-badge.is-warn::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-warn-primary); opacity: 0.4;
 }
 [${STYLE_ATTR}] .gw-badge.is-idle {
 	color: var(--dsw-alias-label-tertiary);
@@ -1136,8 +1279,16 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
    looked empty rather than unreadable, which is the worse failure. */
 [${STYLE_ATTR}] .gw-badge.is-brand {
 	color: var(--dsw-alias-state-business-primary);
-	border-color: var(--dsw-alias-state-business-primary);
-	background: transparent;
+}
+[${STYLE_ATTR}] .gw-badge.is-brand::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-business-primary); opacity: 0.14;
+}
+[${STYLE_ATTR}] .gw-badge.is-brand::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.45;
 }
 /* A retired target: it will not recover on its own, so it is marked differently
    from the hop the cursor currently starts on. Dashed border reads as "this row
@@ -1357,52 +1508,89 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 [${STYLE_ATTR}] .gw-pick-name { font-family: var(--dsw-font-mono); font-size: 12px; font-weight: 600; }
 [${STYLE_ATTR}] .gw-pick-desc { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1.5; }
 
-/* ---- catalogue ---- */
-[${STYLE_ATTR}] .gw-search { display: flex; align-items: center; gap: var(--gw-s2); }
-[${STYLE_ATTR}] .gw-search .gw-input { flex: 1 1 auto; }
-[${STYLE_ATTR}] .gw-group { border-top: 1px solid var(--dsw-alias-border-l1); }
-[${STYLE_ATTR}] .gw-group:first-of-type { border-top: none; }
-/* The summary and its rows share a left edge and a right edge: the caret column
-   is the indent the rows sit behind, so the group name and the model ids read as
-   one outline rather than two lists that happen to be adjacent. */
-[${STYLE_ATTR}] .gw-group > summary {
-	cursor: pointer; list-style: none;
-	padding: var(--gw-s1) var(--gw-s2) var(--gw-s1) var(--gw-s2);
-	display: flex; align-items: center; justify-content: space-between; gap: var(--gw-s3);
-	min-height: 30px;
+/* ---- catalogue: a provider rail plus the selected provider's models ----
+   The old pane was one scrolling list with a copy button on every row and every
+   group heading; 218 rows with a provider heading repeated above them. Making
+   the provider a selection in a rail gives the page a fixed navigation column,
+   and the detail pane keeps the per-row copy but reveals it on hover/focus, so
+   the ids lead and the controls are there when wanted. */
+[${STYLE_ATTR}] .gw-cat-split {
+	display: grid; grid-template-columns: 208px minmax(0, 1fr);
+	gap: var(--gw-s3); align-items: start;
 }
-[${STYLE_ATTR}] .gw-group > summary::-webkit-details-marker { display: none; }
-[${STYLE_ATTR}] .gw-group-name {
-	display: flex; align-items: center; gap: 6px;
-	min-width: 0; font-size: 12px; font-weight: 600;
+[${STYLE_ATTR}] .gw-cat-rail { padding: 6px; display: grid; gap: 2px; align-content: start; min-width: 0; }
+[${STYLE_ATTR}] .gw-cat-provider {
+	display: flex; align-items: center; gap: var(--gw-s2);
+	padding: 7px 9px; min-width: 0;
+	border: 1px solid transparent; border-radius: 7px;
+	background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-[${STYLE_ATTR}] .gw-group-count { color: var(--dsw-alias-label-caption); font-weight: 400; font-size: 11px; font-variant-numeric: tabular-nums; }
-[${STYLE_ATTR}] .gw-caret {
-	display: inline-flex; align-items: center; justify-content: center;
-	width: 14px; flex: none;
-	color: var(--dsw-alias-label-caption); transition: transform .12s ease;
+[${STYLE_ATTR}] .gw-cat-provider:hover { background: var(--dsw-alias-interactive-bg-hover); }
+[${STYLE_ATTR}] .gw-cat-provider:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); outline-offset: -2px; }
+[${STYLE_ATTR}] .gw-cat-provider.is-active {
+	position: relative; isolation: isolate;
+	background: transparent; border-color: transparent;
 }
-[${STYLE_ATTR}] .gw-group[open] .gw-caret { transform: rotate(90deg); }
-[${STYLE_ATTR}] .gw-row {
-	display: flex; align-items: center; gap: var(--gw-s3);
-	/* 14px caret + 6px gap puts the id under the provider name, not under the
-	   caret, which is what makes the outline legible at a glance. */
-	padding: var(--gw-s1) var(--gw-s2) var(--gw-s1) 28px;
-	border-radius: var(--dsw-radius-xs);
-	min-height: 30px;
+[${STYLE_ATTR}] .gw-cat-provider.is-active::before {
+	content: ""; position: absolute; inset: 0; z-index: -1;
+	border-radius: inherit; pointer-events: none;
+	background: var(--dsw-alias-state-business-primary); opacity: 0.14;
 }
-[${STYLE_ATTR}] .gw-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-[${STYLE_ATTR}] .gw-row-id {
-	flex: 1 1 auto; min-width: 0; overflow: hidden;
-	text-overflow: ellipsis; white-space: nowrap;
-	font-family: var(--dsw-font-mono); font-size: 12px; user-select: all;
+[${STYLE_ATTR}] .gw-cat-provider.is-active::after {
+	content: ""; position: absolute; inset: -1px;
+	border-radius: inherit; pointer-events: none;
+	border: 1px solid var(--dsw-alias-state-business-primary); opacity: 0.4;
 }
-[${STYLE_ATTR}] .gw-row-name {
-	flex: 0 1 auto; max-width: 38%; overflow: hidden;
-	text-overflow: ellipsis; white-space: nowrap;
-	color: var(--dsw-alias-label-caption); font-size: 11px;
+[${STYLE_ATTR}] .gw-cat-provider-name {
+	font-family: var(--dsw-font-mono); font-size: 11.5px; min-width: 0;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-[${STYLE_ATTR}] .gw-row-id.is-routed { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
+[${STYLE_ATTR}] .gw-cat-provider-n {
+	margin-left: auto; flex: none; font-size: 10.5px;
+	color: var(--dsw-alias-label-caption); font-variant-numeric: tabular-nums;
+}
+[${STYLE_ATTR}] .gw-cat-detail { display: flex; flex-direction: column; min-width: 0; padding: 0; }
+[${STYLE_ATTR}] .gw-cat-head {
+	display: flex; align-items: center; gap: var(--gw-s2);
+	padding: 10px var(--gw-s4);
+	border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+[${STYLE_ATTR}] .gw-cat-head-name {
+	font-family: var(--dsw-font-mono); font-size: 13px; font-weight: 600;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[${STYLE_ATTR}] .gw-cat-head-count { font-size: 11px; color: var(--dsw-alias-label-caption); white-space: nowrap; }
+[${STYLE_ATTR}] .gw-cat-head-actions { margin-left: auto; display: flex; gap: var(--gw-s2); flex: none; }
+[${STYLE_ATTR}] .gw-cat-search { padding: 10px var(--gw-s4); border-bottom: 1px solid var(--dsw-alias-border-l1); }
+[${STYLE_ATTR}] .gw-cat-search .gw-input { width: 100%; }
+[${STYLE_ATTR}] .gw-cat-rows { display: flex; flex-direction: column; }
+[${STYLE_ATTR}] .gw-cat-row {
+	display: flex; align-items: center; gap: 10px;
+	height: 33px; padding: 0 var(--gw-s4);
+	border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+[${STYLE_ATTR}] .gw-cat-row:last-child { border-bottom: 0; }
+[${STYLE_ATTR}] .gw-cat-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+[${STYLE_ATTR}] .gw-cat-id {
+	font-family: var(--dsw-font-mono); font-size: 12px; min-width: 0;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	user-select: all;
+}
+[${STYLE_ATTR}] .gw-cat-id.is-routed { color: var(--dsw-alias-state-business-primary); font-weight: 600; }
+[${STYLE_ATTR}] .gw-cat-name {
+	margin-left: auto; max-width: 46%; font-size: 11.5px;
+	color: var(--dsw-alias-label-caption);
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+[${STYLE_ATTR}] .gw-cat-copy { flex: none; opacity: 0; }
+[${STYLE_ATTR}] .gw-cat-row:hover .gw-cat-copy,
+[${STYLE_ATTR}] .gw-cat-row:focus-within .gw-cat-copy { opacity: 1; }
+@media (hover: none) {
+	[${STYLE_ATTR}] .gw-cat-copy { opacity: 1; }
+}
+@media (max-width: 760px) {
+	[${STYLE_ATTR}] .gw-cat-split { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* ---- notices, empty states, snippets ---- */
 [${STYLE_ATTR}] .gw-notice { font-size: 12px; line-height: 1.6; }
@@ -1832,6 +2020,22 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			return out;
 		}
 
+		/**
+		 * Interpolate a locale template, setting the named values as inline code.
+		 *
+		 * The design shows provider/model ids in the notice banner in monospace,
+		 * and that is not decoration: it also changes the line break, because a
+		 * monospaced id is wider than the same characters in the page font.
+		 */
+		function fillCode(text, values) {
+			return text.split(/\{(\w+)\}/g).map((part, index) => {
+				if (index % 2 === 0) return part;
+				const value = values[part];
+				if (value === undefined) return `{${part}}`;
+				return h("code", { key: `${part}-${index}` }, String(value));
+			});
+		}
+
 		/** `37058` reads as `37.1k`; below a thousand stays exact. */
 		function formatTokens(value) {
 			if (!Number.isFinite(value) || value <= 0) return "0";
@@ -2006,10 +2210,13 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 					return "overview";
 				}
 			});
-			// Providers start expanded; the set records the ones the user closed.
-			// Storing the exception keeps the default right when the catalogue
-			// grows, instead of seeding one entry per provider on every refresh.
-			const [closedGroups, setClosedGroups] = useState(() => new Set());
+			// Which provider the catalogue's master-detail pane is showing. Null
+			// means "whichever comes first", so a fresh load and the deletion of a
+			// provider both land on a real one. Declared at this exact slot on
+			// purpose: the route editor is located by its useState position in a
+			// test, so replacing this hook (rather than adding one) keeps that
+			// position stable.
+			const [catalogProvider, setCatalogProvider] = useState(null);
 			// Usage-log paging and the clear action. Declared last on purpose: the
 			// route editor is located by its slot position in a test, so inserting
 			// a hook above it would shift every slot below it.
@@ -2044,8 +2251,10 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 					});
 					if (!response.ok) throw new Error(`status ${response.status}`);
 					setStatus(await response.json());
+					return true;
 				} catch {
 					setFailed(true);
+					return false;
 				}
 			}, []);
 
@@ -2066,10 +2275,19 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			// Nothing expires here, so there is no countdown to tick and no clock
 			// to keep in sync: the cursor only moves when a request moves it.
 			const rotationRoutes = Array.isArray(status?.rotation?.routes) ? status.rotation.routes : [];
-			const cursorFor = useCallback(
+			const rotationFor = useCallback(
 				(alias) => rotationRoutes.find((entry) => entry.alias === alias),
 				[rotationRoutes],
 			);
+			// Where the *next* request starts — defined even when nothing has moved,
+			// because the design labels that step 当前使用 and draws it with the halo.
+			// Without a rotation that is the first target the catalogue still holds.
+			const startFor = (row) => {
+				const rotation = rotationFor(row.alias);
+				if (rotation !== undefined) return rotation;
+				const next = row.targets.find((target) => !unavailableSet.has(target)) ?? row.targets[0];
+				return next === undefined ? undefined : { next };
+			};
 
 			// Targets the live catalogue no longer advertises — a renamed provider or
 			// a retired model. The host computes this because only it can see the
@@ -2350,14 +2568,24 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 					return;
 				}
 				setAliasDraftRows((rows) => {
-					const base = (rows ?? aliasTable).filter(
-						// A rename has to drop the old key, or the table keeps both.
-						(row) => row.alias !== alias && row.alias !== editor.original,
-					);
-					return [...base, { alias, targets }];
+					const base = rows ?? aliasTable;
+					const next = { alias, targets };
+					// Keep the edited row in the slot it already occupies. Appending
+					// it moved the route to the bottom the moment the dialog closed,
+					// and a rename had to drop the old key without also dropping the
+					// position.
+					const at = base.findIndex((row) => row.alias === editor.original);
+					const kept = base.filter((row) => row.alias !== alias && row.alias !== editor.original);
+					if (at < 0) return [...kept, next];
+					const slot = Math.min(at, kept.length);
+					return [...kept.slice(0, slot), next, ...kept.slice(slot)];
 				});
 				setEditor(null);
 				setNotice(null);
+				// Editing always starts from the focused route's detail pane, so keep
+				// the detail on it after a rename too; otherwise routeFocus would point
+				// at the old key and the pane would jump to another route.
+				if (editor.original !== "") setRouteFocus(alias);
 			}, [editor, aliasTable, t]);
 
 			const removeAlias = useCallback(
@@ -2384,11 +2612,14 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 						return;
 					}
 					setNotice({ scope: "alias", kind: "ok", text: t("page.aliasSaved") });
-					// Hand the table back to the host: after the reload the rows
-					// come from the status document again, so what is shown is what
-					// was actually persisted.
-					setAliasDraftRows(null);
-					await load();
+					// Hand the table back to the host only after the reload lands.
+					// Clearing the draft first dropped the UI back to the *old* table
+					// for the duration of the fetch (1 target, then a flash to 2), which
+					// read as "the save failed" — the draft is what the host just
+					// accepted, so it is the correct thing to show until the status
+					// document carries the same rows.
+					const reloaded = await load();
+					if (reloaded) setAliasDraftRows(null);
 				} catch {
 					setNotice({ scope: "alias", kind: "bad", text: t("page.aliasBad") });
 				}
@@ -2423,15 +2654,6 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 				[load, t],
 			);
 
-			const toggleGroup = useCallback((provider) => {
-				setClosedGroups((previous) => {
-					const next = new Set(previous);
-					if (next.has(provider)) next.delete(provider);
-					else next.add(provider);
-					return next;
-				});
-			}, []);
-
 			// Group the flat catalog by provider, in the host's own provider order.
 			const models = Array.isArray(status?.models) ? status.models : null;
 			const groups = [];
@@ -2452,25 +2674,10 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 				}
 			}
 
-			// A query filters across all three identity fields a client may know:
-			// the addressable id, the display name, and the provider.
+			// A query filters the selected provider's rows across the three identity
+			// fields a client may know: the addressable id, the display name, and the
+			// provider itself (useful when only one provider is selected).
 			const needle = query.trim().toLowerCase();
-			const visibleGroups =
-				needle.length === 0
-					? groups
-					: groups
-							.map((group) => ({
-								provider: group.provider,
-								models: group.models.filter((model) => {
-									const name = typeof model.name === "string" ? model.name : "";
-									return (
-										model.id.toLowerCase().includes(needle) ||
-										name.toLowerCase().includes(needle) ||
-										group.provider.toLowerCase().includes(needle)
-									);
-								}),
-							}))
-							.filter((group) => group.models.length > 0);
 
 			const allIds = models === null ? [] : models.map((model) => model.id);
 			const example = allIds.length > 0 ? allIds[0] : "provider/model";
@@ -3105,7 +3312,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 							h("span", { className: "gw-step-id", title: target }, target),
 							tag,
 						),
-						note === null ? null : h("div", { className: `gw-step-note ${isFault ? "is-bad" : ""}` }, note),
+						note === null ? null : h("div", { className: `gw-step-note ${isFault ? "is-bad" : ""}`, title: note }, note),
 					),
 				);
 			};
@@ -3587,10 +3794,16 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 								? fill(t("routes.faultCount"), { count: faultCount })
 								: fill(t("routes.goneCount"), { count: staleCount }),
 				};
-				// Null focus means "the first route": a fresh load, or the deletion
-				// of the selected route, both land on something real.
-				const focused = aliasRows.find((row) => row.alias === routeFocus) ?? aliasRows[0];
-				const focusedCursor = focused === undefined ? undefined : cursorFor(focused.alias);
+				// Null focus means "the route worth looking at first": the one whose
+				// cursor has moved, because that is the news the tab exists to show;
+				// failing that, the first route. A fresh load therefore explains the
+				// rotation instead of hiding it behind a click on the second row.
+				const movedRoute = aliasRows.find((row) => rotationFor(row.alias) !== undefined);
+				const focused = aliasRows.find((row) => row.alias === routeFocus) ?? movedRoute ?? aliasRows[0];
+				const focusedRotation = focused === undefined ? undefined : rotationFor(focused.alias);
+				// The step the next request starts at exists on every route, rotated or
+				// not; only the banner and the "已轮换" badge are about a real move.
+				const focusedStart = focused === undefined ? undefined : startFor(focused);
 				const focusedGone =
 					focused === undefined ? 0 : focused.targets.filter((target) => isUnavailable(target)).length;
 				const focusedBroken =
@@ -3604,12 +3817,12 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 				 * letting the row badge and the hop badges drift into contradicting
 				 * each other.
 				 */
-				const healthOf = (cursor, gone, broken) => {
-					// Cursor first, as the design shows: "已轮换" is what the tab is
+				const healthOf = (rotation, gone, broken) => {
+					// Rotation first, as the design shows: "已轮换" is what the tab is
 					// about, and the steps below already name each refusal. A route that
 					// is both rotated and broken therefore reads as rotated here and
 					// broken there, which is the division the panel is built on.
-					if (cursor !== undefined) return { tone: "is-brand", text: t("routes.movedOne") };
+					if (rotation !== undefined) return { tone: "is-brand", text: t("routes.movedOne") };
 					if (gone > 0) return { tone: "is-bad", text: fill(t("routes.goneCount"), { count: gone }) };
 					if (broken > 0) return { tone: "is-bad", text: fill(t("routes.faultCount"), { count: broken }) };
 					return { tone: "is-ok", text: t("routes.healthy") };
@@ -3668,10 +3881,10 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 										"div",
 										{ className: "gw-card gw-routes-list" },
 										...aliasRows.map((row) => {
-											const cursor = cursorFor(row.alias);
+											const rotation = rotationFor(row.alias);
 											const gone = row.targets.filter((target) => isUnavailable(target)).length;
 											const broken = row.targets.filter((target) => faultFor(target) !== undefined).length;
-											const health = healthOf(cursor, gone, broken);
+											const health = healthOf(rotation, gone, broken);
 											const active = focused !== undefined && focused.alias === row.alias;
 											return h(
 												"button",
@@ -3686,7 +3899,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 													// Same order as the health badge beside it, or the dot and the
 													// sentence under it would disagree about the same route.
 													className: `gw-ritem-dot ${
-														cursor !== undefined
+														rotation !== undefined
 															? "is-brand"
 															: gone > 0 || broken > 0
 																? "is-bad"
@@ -3715,27 +3928,27 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 													h("span", { className: "gw-dhead-alias", title: focused.alias }, focused.alias),
 													h(
 														"span",
-														{ className: `gw-badge ${healthOf(focusedCursor, focusedGone, focusedBroken).tone}` },
-														healthOf(focusedCursor, focusedGone, focusedBroken).text,
+														{ className: `gw-badge ${healthOf(focusedRotation, focusedGone, focusedBroken).tone}` },
+														healthOf(focusedRotation, focusedGone, focusedBroken).text,
 													),
 													h(
 														"div",
 														{ className: "gw-dhead-actions" },
 														h(
 															"button",
-															{ type: "button", className: "gw-btn is-sm", onClick: () => openEditor("edit", focused) },
+															{ type: "button", className: "gw-btn", onClick: () => openEditor("edit", focused) },
 															t("routes.edit"),
 														),
 														h(
 															"button",
-															{ type: "button", className: "gw-btn is-sm is-danger", onClick: () => removeAlias(focused.alias) },
+															{ type: "button", className: "gw-btn is-danger", onClick: () => removeAlias(focused.alias) },
 															t("page.aliasRemove"),
 														),
 													),
 												),
 												// The banner explains the one fact the steps cannot: why the
-												// cursor is where it is. Only when there is something to say.
-												focusedCursor === undefined
+												// cursor is where it is. Only a real move has that story.
+												focusedRotation === undefined
 													? null
 													: h(
 															"div",
@@ -3744,19 +3957,23 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 															h(
 																"span",
 																null,
-																focusedCursor.movedFrom === undefined
-																	? fill(t("routes.movedOneHint"), { target: focusedCursor.next ?? "—" })
-																	: fill(t("routes.noteMoved"), {
-																			from: focusedCursor.movedFrom,
-																			to: focusedCursor.next ?? "—",
-																		}),
+																fillCode(
+																	focusedRotation.movedFrom === undefined
+																		? t("routes.movedOneHint")
+																		: t("routes.noteMoved"),
+																	{
+																		target: focusedRotation.next ?? "—",
+																		from: focusedRotation.movedFrom,
+																		to: focusedRotation.next ?? "—",
+																	},
+																),
 															),
 														),
 												h(
 													"div",
 													{ className: "gw-steps" },
 													...focused.targets.map((target, index) =>
-														routeStep(target, index, focusedCursor, index === focused.targets.length - 1),
+														routeStep(target, index, focusedStart, index === focused.targets.length - 1),
 													),
 												),
 												h(
@@ -3774,7 +3991,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 														{ className: "gw-dfoot-actions" },
 														h(
 															"button",
-															{ type: "button", className: "gw-btn is-sm", onClick: () => openEditor("edit", focused) },
+															{ type: "button", className: "gw-btn", onClick: () => openEditor("edit", focused) },
 															t("routes.reorder"),
 														),
 													),
@@ -4019,6 +4236,17 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			const catalogPanel = () => {
 				const aliasedModels = new Set();
 				for (const row of aliasRows) for (const target of row.targets) aliasedModels.add(target);
+				// Null selection means the first provider, so a fresh load (or the
+				// removal of the selected provider) always has a pane to show.
+				const active = groups.find((group) => group.provider === catalogProvider) ?? groups[0];
+				const activeModels =
+					active === undefined
+						? []
+						: active.models.filter((model) => {
+								if (needle.length === 0) return true;
+								const name = typeof model.name === "string" ? model.name : "";
+								return model.id.toLowerCase().includes(needle) || name.toLowerCase().includes(needle);
+							});
 				return h(
 					"div",
 					{ className: `gw-panel ${tab === "catalog" ? "is-active" : ""}`, key: "catalog" },
@@ -4031,11 +4259,15 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 							h(
 								"div",
 								{ className: "gw-sec-titles" },
-								h("h2", { className: "gw-sec-title" }, t("page.models")),
 								h(
-									"p",
-									{ className: "gw-sec-sub" },
-									fill(t("page.modelCount"), { count: allIds.length, providers: providerCount }),
+									"div",
+									{ className: "gw-sec-title-row" },
+									h("h2", { className: "gw-sec-title" }, t("page.models")),
+									h(
+										"span",
+										{ className: "gw-sec-inline-hint" },
+										fill(t("page.modelCount"), { count: allIds.length, providers: providerCount }),
+									),
 								),
 							),
 							h(
@@ -4051,89 +4283,109 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 								h("button", { type: "button", className: "gw-btn", onClick: () => load(true) }, t("page.refresh")),
 							),
 						),
-						h(
-							"div",
-							{ className: "gw-search" },
-							h("input", {
-								className: "gw-input",
-								type: "search",
-								value: query,
-								placeholder: t("search.placeholder"),
-								"aria-label": t("search.label"),
-								onChange: (event) => setQuery(event.target.value),
-							}),
-						),
 						status === null
 							? h("div", { className: "gw-card gw-empty" }, t("page.loading"))
-							: groups.length === 0
+							: groups.length === 0 || active === undefined
 								? h("div", { className: "gw-card gw-empty" }, t("panel.empty"))
-								: visibleGroups.length === 0
-									? h("div", { className: "gw-card gw-empty" }, t("search.empty"))
-									: h(
+								: h(
+										"div",
+										{ className: "gw-cat-split" },
+										// ---- the provider rail: navigation, not a repeated heading
+										h(
 											"div",
-											{ className: "gw-card", style: { padding: "0 var(--gw-s2)" } },
-											...visibleGroups.map((group) =>
-												h(
-													"details",
+											{ className: "gw-card gw-cat-rail" },
+											...groups.map((group) => {
+												const selected = group.provider === active.provider;
+												return h(
+													"button",
 													{
-														className: "gw-group",
+														type: "button",
 														key: group.provider,
-														// While a query is active every surviving group is
-														// expanded: the matches are what the user asked for.
-														open: needle.length > 0 || !closedGroups.has(group.provider),
-													},
-													h(
-														"summary",
-														{
-															onClick: (event) => {
-																event.preventDefault();
-																if (needle.length > 0) return;
-																toggleGroup(group.provider);
-															},
+														className: `gw-cat-provider ${selected ? "is-active" : ""}`,
+														"aria-pressed": selected ? "true" : "false",
+														onClick: () => {
+															setCatalogProvider(group.provider);
+															setQuery("");
 														},
-														h(
-															"span",
-															{ className: "gw-group-name" },
-															h("span", { className: "gw-caret" }, "▸"),
-															group.provider,
-															h("span", { className: "gw-group-count" }, String(group.models.length)),
-														),
-														h(
-															"button",
-															{
-																type: "button",
-																className: "gw-btn is-sm",
-																onClick: (event) => {
-																	event.preventDefault();
-																	event.stopPropagation();
-																	copy(group.provider, group.models.map((model) => model.id).join("\n"));
-																},
-															},
-															copied === group.provider ? t("page.copied") : t("page.copy"),
-														),
-													),
-													...group.models.map((model) =>
-														h(
-															"div",
-															{ className: "gw-row", key: model.id },
-															h(
-																"code",
-																{ className: `gw-row-id ${aliasedModels.has(model.id) ? "is-routed" : ""}`, title: model.id },
-																model.id,
-															),
-															typeof model.name === "string" && model.name !== model.id
-																? h("span", { className: "gw-row-name" }, model.name)
-																: null,
-															h(
-																"button",
-																{ type: "button", className: "gw-btn is-sm", onClick: () => copy(model.id, model.id) },
-																copied === model.id ? t("page.copied") : t("page.copy"),
-															),
-														),
+													},
+													h("span", { className: "gw-cat-provider-name", title: group.provider }, group.provider),
+													h("span", { className: "gw-cat-provider-n" }, String(group.models.length)),
+												);
+											}),
+										),
+										// ---- the selected provider: its ids, with copy on demand
+										h(
+											"div",
+											{ className: "gw-card gw-cat-detail" },
+											h(
+												"div",
+												{ className: "gw-cat-head" },
+												h("span", { className: "gw-cat-head-name", title: active.provider }, active.provider),
+												h(
+													"span",
+													{ className: "gw-cat-head-count" },
+													fill(t("catalog.groupMeta"), { count: active.models.length }),
+												),
+												h(
+													"div",
+													{ className: "gw-cat-head-actions" },
+													h(
+														"button",
+														{
+															type: "button",
+															className: "gw-btn",
+															onClick: () => copy(active.provider, active.models.map((model) => model.id).join("\n")),
+														},
+														copied === active.provider ? t("page.copied") : t("catalog.copyGroup"),
 													),
 												),
 											),
+											h(
+												"div",
+												{ className: "gw-cat-search" },
+												h("input", {
+													className: "gw-input",
+													type: "search",
+													value: query,
+													placeholder: t("catalog.filter"),
+													"aria-label": t("search.label"),
+													onChange: (event) => setQuery(event.target.value),
+												}),
+											),
+											activeModels.length === 0
+												? h("div", { className: "gw-empty" }, t("search.empty"))
+												: h(
+														"div",
+														{ className: "gw-cat-rows" },
+														...activeModels.map((model) =>
+															h(
+																"div",
+																{ className: "gw-cat-row", key: model.id },
+																h(
+																	"code",
+																	{
+																		className: `gw-cat-id ${aliasedModels.has(model.id) ? "is-routed" : ""}`,
+																		title: model.id,
+																	},
+																	model.id,
+																),
+																typeof model.name === "string" && model.name !== model.id
+																	? h("span", { className: "gw-cat-name", title: model.name }, model.name)
+																	: null,
+																h(
+																	"button",
+																	{
+																		type: "button",
+																		className: "gw-btn is-sm gw-cat-copy",
+																		onClick: () => copy(model.id, model.id),
+																	},
+																	copied === model.id ? t("page.copied") : t("page.copy"),
+																),
+															),
+														),
+													),
 										),
+									),
 					),
 				);
 			};
@@ -4438,7 +4690,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 							{ className: "gw-head-actions" },
 							h(
 								"span",
-								{ className: "gw-pill" },
+								{ className: `gw-pill ${dotClass}` },
 								h("span", { className: `gw-dot ${dotClass}` }),
 								status === null ? t("page.loading") : isOn ? t("page.on") : t("page.off"),
 							),

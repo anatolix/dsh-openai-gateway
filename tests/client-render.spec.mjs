@@ -490,13 +490,14 @@ await check('a multi-target alias renders every target, in try order', () => {
     ['1', '2', '3'],
     `hops are not numbered by try order: ${hops.map((hop) => hop.index).join(', ')}`,
   )
-  /* Only the first hop is the primary; the rest are fallbacks. */
+  /* The first hop is both the primary and where the next request starts, so the
+     design labels it 当前使用 rather than 首选; the rest are fallbacks. */
   assert.ok(hops[0].idxClass.includes('is-first'), 'the primary target should be marked as the first hop')
   assert.ok(!hops[1].idxClass.includes('is-first'), 'a fallback target must not be marked primary')
   assert.deepEqual(
     hops.map((hop) => hop.badge),
-    ['routes.primary', 'routes.fallback', 'routes.fallback'],
-    `the primary/fallback labels are wrong: ${hops.map((hop) => hop.badge).join(', ')}`,
+    ['routes.cursor', 'routes.fallback', 'routes.fallback'],
+    `the current/fallback labels are wrong: ${hops.map((hop) => hop.badge).join(', ')}`,
   )
 })
 
