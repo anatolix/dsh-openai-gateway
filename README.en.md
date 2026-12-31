@@ -222,10 +222,23 @@ The gateway is stateless, so by default nothing on the host remembers what a mod
 ```
 
 - **One conversation is one Session.** A request continues a recorded Session when its history begins with exactly what that Session already holds — the same `user` field, system prompt and tools, and every earlier message. Anything else starts a new Session: a new chat, a history the client trimmed or rewrote, a changed prompt or tool list. A client that keeps several conversations apart should send the OpenAI `user` field; without it, two callers with identical histories share a Session.
-- **One request is one turn.** The turn holds what the request added to the history, then the model's answer. What the client did with the answer's tool calls is only known from its next request, so the answer is first stored with an empty result per call and the real result takes that place when it arrives. A context inspector lists that as a pruning event; nothing was removed.
+- **One request is one turn.** The turn holds what the request added to the history, then the model's answer. What the client did with the answer's tool calls is not known when the answer is stored, so it is first stored with an empty result per call and the real result takes that place when the client tells. A context inspector lists that as a pruning event; nothing was removed.
+- **A Session lags one reply behind, unless the client reports.** By default the gateway learns what a client did with an answer from the client's next request, so the latest reply is missing until then. A client can close the gap by reporting its history right after replying — see below.
 - **A Session you have open keeps updating.** While a recorded Session is open in the host it is written through the host, so the view follows the conversation. If you continue the conversation in the host yourself, the client's next request starts a new Session.
 - **Where they go.** The Sessions are grouped under one workspace, the directory `conversations` beside the gateway's settings (`sessionsDir` moves it). Images a client sends are already kept in the host attachment store and are referenced from there.
 - **Only answered requests are recorded.** A refused or failed request has its row in the call log and no Session. A session store that fails never fails the request: the row simply has no button.
+
+### Reporting what happened since
+
+`POST /v1/sessions/history` takes the chat-completions body the client would send next — the same `model`, `tools` and `user`, and `messages` holding the whole history so far — and stores what is new in it, without asking a model:
+
+```bash
+curl -s http://127.0.0.1:8787/v1/sessions/history \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model": "provider/model", "tools": [...], "messages": [..., {"role": "tool", "tool_call_id": "call_1", "content": "what the client replied"}]}'
+```
+
+It answers `{"session": "<id>"}`, or `{"session": null}` when recording is off or the history continues no recorded conversation: a report never starts a Session. A tool result fills in the empty one of the call it answers; a user message — for something the client handled without a model — is added as a turn of its own. Reporting the same history twice writes nothing, and a report is not a row of the call log.
 
 The Sessions hold everything a client sent, in full. They are stored like any other Session of this host and are not removed with the call log.
 
@@ -237,6 +250,7 @@ The Sessions hold everything a client sent, in full. They are stored like any ot
 | --- | --- | --- |
 | `GET` | `/v1/models` | Every model of every provider, plus every alias (a multi-target alias carries `alias_of` and `alias_targets`; `?refresh=1` bypasses the 60 s cache) |
 | `GET` | `/v1/models/<provider>/<model>` | One model; `/v1/models/<alias>` returns that alias's `alias_of` too |
+| `POST` | `/v1/sessions/history` | With `recordSessions`: store what followed the last answer of a recorded conversation, without a model call; see [Reporting what happened since](#reporting-what-happened-since) |
 | `POST` | `/v1/chat/completions` | Chat completions, streaming or not; `model` may be `provider/model`, an alias, or an unambiguous bare id |
 | `POST` | `/v1/completions` | Same handler, for clients that insist on the legacy path |
 | `OPTIONS` | `/v1/*` | CORS preflight, answered without a key |

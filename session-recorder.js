@@ -17,11 +17,15 @@
  * holding what the request added to the history and then the model's answer.
  * The host's format closes a step only when each of its tool calls has a
  * result, and treats a turn left open as a crash to repair the moment someone
- * looks. But what the client did with the answer's tool calls arrives only
- * inside its next request. So an answer is written with an empty result per
- * call, which closes the turn at once, and the next request puts the real
- * result in that place — the surface the host shows is then exactly the
- * history the client sent.
+ * looks. But what the client did with the answer's tool calls is not known
+ * when the answer is stored. So an answer is written with an empty result per
+ * call, which closes the turn at once, and the real result is put in that
+ * place when the client tells — the surface the host shows is then exactly
+ * the history the client sent.
+ *
+ * The client tells either way: its next request carries the result in its
+ * history, or it reports the history at once with `note`, without asking a
+ * model. What a note adds is a turn of its own, with no step.
  *
  * Only `node:` builtins are imported. The host services are looked up when a
  * request is recorded, never at mount, so the gateway loads in any profile.
@@ -47,9 +51,16 @@ const TITLE_MAX_BYTES = 80
  * @param options.workspaceDir - directory the recorded Sessions are grouped
  *   under as one workspace; created when missing.
  * @param options.warn - receives one line when a conversation cannot be stored.
- * @returns `record(exchange)`: resolves to the id of the Session now holding
- *   the exchange, or `undefined` when it could not be stored. Never rejects,
- *   and writes one exchange at a time.
+ * @returns two operations, each resolving to the id of the Session now holding
+ *   what it was given, or `undefined` when nothing was stored. Neither rejects,
+ *   and they write one at a time, in call order.
+ *
+ *   `record(exchange)` stores one answered request, starting a Session when the
+ *   request continues none.
+ *
+ *   `note(history)` stores what a client says happened since: the same fields
+ *   without `answeredAt` and `answer`. It only continues a recorded
+ *   conversation; a history that extends none is not stored.
  *
  * An exchange is one answered request, in the host's own message shapes:
  *   at, answeredAt — when it arrived and when the answer was complete (ms);
@@ -63,35 +74,41 @@ export function createSessionRecorder(ctx, { dir, workspaceDir, warn }) {
   const index = loadIndex(dir)
   let queue = Promise.resolve()
   let lastWarning
+  const queued = (store) => {
+    queue = queue.then(async () => {
+      try {
+        const session = await store()
+        saveIndex(dir, index)
+        lastWarning = undefined
+        return session
+      } catch (error) {
+        const message = `conversation not recorded: ${error?.message ?? error}`
+        // A profile without a session store fails the same way on every request.
+        if (message !== lastWarning) warn(message)
+        lastWarning = message
+        return undefined
+      }
+    })
+    return queue
+  }
   return {
-    record(exchange) {
-      queue = queue.then(async () => {
-        try {
-          const session = await store(ctx, index, workspaceDir, exchange)
-          saveIndex(dir, index)
-          lastWarning = undefined
-          return session
-        } catch (error) {
-          const message = `conversation not recorded: ${error?.message ?? error}`
-          // A profile without a session store fails the same way on every request.
-          if (message !== lastWarning) warn(message)
-          lastWarning = message
-          return undefined
-        }
-      })
-      return queue
-    },
+    record: (exchange) => queued(() => store(ctx, index, workspaceDir, exchange, replyMessage(exchange))),
+    note: (history) => queued(() => store(ctx, index, workspaceDir, history, undefined)),
   }
 }
 
-async function store(ctx, index, workspaceDir, exchange) {
+/**
+ * Store what `exchange` adds to the conversation it continues. `reply` is the
+ * model's answer as a history message; without one this is a note, which may
+ * only continue a recorded conversation.
+ */
+async function store(ctx, index, workspaceDir, exchange, reply) {
   const persistence = ctx.get('sessionPersistence')
   const workspaces = ctx.get('workspaceRegistry')
   if (persistence === undefined || workspaces === undefined) {
     throw new Error('this profile has no session store')
   }
 
-  const reply = replyMessage(exchange)
   const user = exchange.user ?? null
   const head = digest([exchange.system ?? '', exchange.tools.map((tool) => [tool.name, tool.description, canonical(tool.parameters)])])
   const prints = exchange.messages.map(print)
@@ -99,11 +116,16 @@ async function store(ctx, index, workspaceDir, exchange) {
   let entry = continuedBy(index, user, head, prints)
   let target = entry === undefined ? undefined : await reopen(ctx, persistence, entry)
   if (target === undefined) entry = undefined
+  if (reply === undefined) {
+    if (entry === undefined) return undefined
+    if (entry.prints.length === prints.length) return entry.session
+  }
 
   const log = new Log(entry === undefined ? undefined : { ...entry.cursor, next: target.next }, exchange.at)
   if (entry === undefined) log.begin(exchange)
   log.history(exchange.messages.slice(entry?.prints.length ?? 0))
-  log.answer(exchange, reply)
+  if (reply === undefined) log.close()
+  else log.answer(exchange, reply)
 
   let workspace
   if (target === undefined) {
@@ -121,16 +143,17 @@ async function store(ctx, index, workspaceDir, exchange) {
   await workspace?.attachSession(target.id)
 
   if (entry !== undefined) index.splice(index.indexOf(entry), 1)
-  index.unshift({ session: target.id, user, head, prints: [...prints, print(reply)], cursor: log.cursor(), at: exchange.at })
+  const recorded = reply === undefined ? prints : [...prints, print(reply)]
+  index.unshift({ session: target.id, user, head, prints: recorded, cursor: log.cursor(), at: exchange.at })
   index.length = Math.min(index.length, INDEX_LIMIT)
   return target.id
 }
 
-/** The recorded conversation this history extends: the longest one it begins with. */
+/** The recorded conversation this history extends or equals: the longest one it begins with. */
 function continuedBy(index, user, head, prints) {
   let best
   for (const entry of index) {
-    if (entry.user !== user || entry.head !== head || entry.prints.length >= prints.length) continue
+    if (entry.user !== user || entry.head !== head || entry.prints.length > prints.length) continue
     if (best !== undefined && best.prints.length >= entry.prints.length) continue
     if (entry.prints.every((value, position) => value === prints[position])) best = entry
   }
@@ -218,7 +241,8 @@ class Log {
     // in call order — each the seq and data of its event, since a replacement may change the content only.
     Object.assign(this, { next: 0, turn: 0, pending: [], route: '' }, cursor)
     this.pending = [...this.pending]
-    this.open = false
+    this.inTurn = false
+    this.inStep = false
   }
 
   cursor() {
@@ -233,7 +257,7 @@ class Log {
 
   /** The head of a new Session: its title, the route and tools, and the system prompt. */
   begin(exchange) {
-    this.openTurn()
+    this.openStep()
     this.add({ type: 'session/title', data: { title: titleOf(exchange), messageSeqs: [], source: { kind: 'user' } } })
     this.routeChanged(exchange, 'initial')
     const content = exchange.system ? [{ type: 'text', text: exchange.system }] : []
@@ -244,7 +268,7 @@ class Log {
     })
   }
 
-  /** The history messages a request added, in order. */
+  /** The history messages a client added, in order. */
   history(messages) {
     for (let position = 0; position < messages.length; position += 1) {
       const message = messages[position]
@@ -256,7 +280,7 @@ class Log {
           data: { id: randomUUID(), role: 'user', content: message.content, source: { kind: 'user' } },
         })
       } else if (message.role === 'assistant') {
-        // An answer the client already resolved: its results follow it in the same request.
+        // An answer the client already resolved: its results follow it in the same history.
         let end = position + 1
         while (messages[end]?.role === 'tool') end += 1
         this.assistant(message, undefined, messages.slice(position + 1, end))
@@ -269,7 +293,7 @@ class Log {
 
   /** The answer the model just gave, which ends this exchange. */
   answer(exchange, reply) {
-    this.openTurn()
+    this.openStep()
     if (routeOf(exchange) !== this.route) this.routeChanged(exchange, 'change')
     this.time = exchange.answeredAt
     this.assistant(reply, exchange.answer.usage, [])
@@ -281,7 +305,7 @@ class Log {
    * without one gets an empty result that `resolve` fills in later.
    */
   assistant(message, usage, results) {
-    this.openTurn()
+    this.openStep()
     const at = { turn: this.turn, step: 1 }
     this.add({
       type: 'assistant/message',
@@ -296,14 +320,12 @@ class Log {
     for (const [position, block] of calls.entries()) {
       const content = results[position]?.content ?? [{ type: 'text', text: '' }]
       // Under the recorded call's id: a client may have renamed it, and this id is the one that pairs.
-      const message = { id: randomUUID(), role: 'tool', content, isError: false, source: { kind: 'tool', callId: block.id }, toolCallId: block.id }
-      const data = { ...at, message }
+      const result = { id: randomUUID(), role: 'tool', content, isError: false, source: { kind: 'tool', callId: block.id }, toolCallId: block.id }
+      const data = { ...at, message: result }
       const seq = this.add({ type: 'tool/result', surfaceOp: 'append', sourceEventSeqs: [started[position]], data })
       if (results[position] === undefined) this.pending.push({ seq, data })
     }
-    this.add({ type: 'step/end', data: at })
-    this.add({ type: 'turn/end', data: { turn: this.turn, reason: { kind: 'completed' } } })
-    this.open = false
+    this.close()
   }
 
   /**
@@ -338,12 +360,29 @@ class Log {
     this.add({ type: 'request/header', data: { reason, header: { config: exchange.config, ...tools } } })
   }
 
+  /** A turn holds what one request or one note added. The host accepts messages in a turn outside any step. */
   openTurn() {
-    if (this.open) return
-    this.open = true
+    if (this.inTurn) return
+    this.inTurn = true
     this.turn += 1
     this.add({ type: 'turn/start', data: { turn: this.turn } })
+  }
+
+  /** The step of a turn holds the model's part: its answer, and before a first answer the system prompt. */
+  openStep() {
+    this.openTurn()
+    if (this.inStep) return
+    this.inStep = true
     this.add({ type: 'step/start', data: { turn: this.turn, step: 1 } })
+  }
+
+  /** End the turn in hand, if any: a log never ends inside one. */
+  close() {
+    if (!this.inTurn) return
+    if (this.inStep) this.add({ type: 'step/end', data: { turn: this.turn, step: 1 } })
+    this.add({ type: 'turn/end', data: { turn: this.turn, reason: { kind: 'completed' } } })
+    this.inTurn = false
+    this.inStep = false
   }
 }
 

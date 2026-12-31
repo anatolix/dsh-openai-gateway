@@ -20,7 +20,10 @@
  *   8. a Session that was continued in the host, or cannot be opened, is
  *      replaced by a new one holding the whole history, never corrupted;
  *   9. a session store that fails never fails the request;
- *  10. a streamed answer is recorded like a blocking one.
+ *  10. a streamed answer is recorded like a blocking one;
+ *  11. a client that reports its history fills in its latest reply at once,
+ *      without a model call or a call-log row, and its next request then
+ *      appends only what is new; a history that continues nothing is ignored.
  *
  * Run:  node tests/session-record.spec.mjs
  *       DSH_PACKAGES=<…/node_modules/@deepseek-ai> node tests/session-record.spec.mjs
@@ -131,12 +134,12 @@ function mount(config, answers, store, home = mkdtempSync(join(tmpdir(), 'gatewa
   return { port, webRoutes, asked, home }
 }
 
-function post(port, body) {
+function post(port, body, path = '/v1/chat/completions') {
   const payload = JSON.stringify(body)
   return new Promise((resolve, reject) => {
     const request = http.request(
       {
-        host: '127.0.0.1', port, path: '/v1/chat/completions', method: 'POST', timeout: 30_000,
+        host: '127.0.0.1', port, path, method: 'POST', timeout: 30_000,
         headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload), authorization: `Bearer ${KEY}` },
       },
       (response) => {
@@ -260,7 +263,7 @@ await check('a conversation becomes one Session, and each request appends only w
   assert.equal(second.session, first.session, 'the continuation went to another Session')
   assert.equal(store.sessions.size, 1)
   assert.deepEqual(types(session).slice(12), [
-    'turn/start', 'step/start', 'compaction/prune', 'tool/result', 'user/message',
+    'turn/start', 'compaction/prune', 'tool/result', 'user/message', 'step/start',
     'assistant/message', 'tool/call', 'tool/result', 'step/end', 'turn/end',
   ])
   // What the host shows is the history the client sent, with the caller's reply where the call was answered.
@@ -384,6 +387,48 @@ await check('a streamed answer is recorded like a blocking one', async () => {
   assert.deepEqual(answer.data.message.content, [{ type: 'text', text: 'Hello there' }])
   assert.equal(session.events.find((event) => event.type === 'system/message').data.message.content.length, 0)
   validate(store)
+})
+
+await check('a reported history fills in the latest reply at once, and the next request appends only what is new', async () => {
+  const store = sessionStore()
+  const { port, webRoutes } = mount({ recordSessions: true }, SCRIPT, store)
+  const note = async (messages) => JSON.parse((await post(port, ask(messages), '/v1/sessions/history')).text)
+
+  // Nothing recorded yet: a note never starts a Session.
+  assert.deepEqual(await note(FIRST), { session: null })
+  assert.equal(store.sessions.size, 0)
+
+  await post(port, ask(FIRST))
+  const first = (await linkedRow(webRoutes)).session
+  const session = store.sessions.get(first)
+  const replied = SECOND.slice(0, 3)
+  assert.deepEqual(await note(replied), { session: first })
+  assert.deepEqual(surface(session).slice(1), [['user', 'Camry tomorrow'], ['assistant', 'create'], ['tool', 'Which plate?']])
+  assert.deepEqual(types(session).slice(12), ['turn/start', 'compaction/prune', 'tool/result', 'turn/end'])
+  const length = session.events.length
+
+  // Reported twice, or with nothing new: nothing is written.
+  assert.deepEqual(await note(replied), { session: first })
+  assert.equal(session.events.length, length)
+
+  // A button press the client answered without a model is reported the same way.
+  const pressed = [...replied, { role: 'user', content: '{"button": "List", "reply": "No passes."}' }]
+  assert.deepEqual(await note(pressed), { session: first })
+  assert.deepEqual(types(session).slice(length), ['turn/start', 'user/message', 'turn/end'])
+
+  // The next request carries all of it again; only its own message and answer are new.
+  await post(port, ask([...pressed, { role: 'user', content: 'A123BC777' }]))
+  assert.equal((await linkedRow(webRoutes)).session, first)
+  assert.equal(store.sessions.size, 1)
+  assert.deepEqual(surface(session).slice(3), [
+    ['tool', 'Which plate?'], ['user', '{"button": "List", "reply": "No passes."}'], ['user', 'A123BC777'], ['assistant', 'clarify'], ['tool', ''],
+  ])
+  assert.equal((await recentRows(webRoutes)).length, 2, 'a note became a call-log row')
+  validate(store)
+
+  // With recording off the route answers, and stores nothing.
+  const off = mount({}, SCRIPT, store)
+  assert.deepEqual(JSON.parse((await post(off.port, ask(FIRST), '/v1/sessions/history')).text), { session: null })
 })
 
 for (const [ok, name] of results) console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}`)

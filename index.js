@@ -7,6 +7,7 @@
  *   GET  /v1/models                           catalog across all providers
  *   GET  /v1/models/<provider>/<model>        one model
  *   POST /v1/chat/completions                 completions (streaming or not)
+ *   POST /v1/sessions/history                 what happened since, for a recorded conversation
  *   OPTIONS /v1/*                             CORS preflight
  *   GET  /plugins/dsh-openai-gateway/status   loopback-only badge feed
  *
@@ -593,6 +594,10 @@ export function apply(ctx, config) {
         await handleChat(ctx, state, catalogTtl, req, res, bodyLimit)
         return
       }
+      if (relative === '/sessions/history') {
+        await handleHistory(ctx, state, catalogTtl, req, res, bodyLimit)
+        return
+      }
       sendError(res, 404, 'invalid_request_error', `unknown route ${pathname}`)
       return
     }
@@ -760,12 +765,9 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
     exchange = {
       at: trace.at,
       answeredAt: Date.now(),
-      user: typeof body.user === 'string' && body.user.trim().length > 0 ? body.user.trim() : undefined,
       // What was served, which after a failover is not what the caller named.
       config: { ...call.config, provider: trace.provider, model: trace.upstreamModel },
-      system: call.io.system,
-      tools: call.io.tools ?? [],
-      messages: call.io.messages,
+      ...conversationOf(body, call),
       answer: outcome.answer,
     }
   }
@@ -784,6 +786,60 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
       trace.session = await state.sessions.record(exchange)
       if (trace.session !== undefined) scheduleUsageFlush(ctx, state)
     }
+  }
+}
+
+/**
+ * `POST /v1/sessions/history`: a client says what its conversation holds now,
+ * without asking a model.
+ *
+ * The gateway learns what a client did with an answer only from the client's
+ * next request, so a recorded Session always lacks its latest reply — the one
+ * a person debugging is looking at. A client that reports its history right
+ * after replying closes that gap.
+ *
+ * The body is the chat-completions body the client would send next: `model`,
+ * `messages`, and the same `tools` and `user`. Answers `{ session }`: the id
+ * of the Session now holding that history, or `null` when recording is off,
+ * the history continues no recorded conversation, or it could not be stored.
+ * It never starts a Session, calls no model, and is not a row of the call log.
+ */
+async function handleHistory(ctx, state, ttl, req, res, bodyLimit) {
+  let body
+  try {
+    body = await readBody(req, bodyLimit)
+  } catch (error) {
+    sendError(res, 400, 'invalid_request_error', messageOf(error))
+    return
+  }
+  if (state.sessions === undefined) {
+    sendJson(res, 200, { session: null })
+    return
+  }
+  const requested = typeof body.model === 'string' ? body.model.trim() : ''
+  let call
+  try {
+    const route = requested.length === 0 ? undefined : await resolveRoute(ctx, state, ttl, requested)
+    if (route === undefined) {
+      sendError(res, 404, 'invalid_request_error', `model ${requested} is not registered`, { code: 'model_not_found' })
+      return
+    }
+    call = await translate(ctx, body, route, requested)
+  } catch (error) {
+    sendError(res, 400, 'invalid_request_error', messageOf(error))
+    return
+  }
+  const session = await state.sessions.note({ at: Date.now(), ...conversationOf(body, call) })
+  sendJson(res, 200, { session: session ?? null })
+}
+
+/** What identifies and fills a conversation for the recorder, from a request and its translation. */
+function conversationOf(body, call) {
+  return {
+    user: typeof body.user === 'string' && body.user.trim().length > 0 ? body.user.trim() : undefined,
+    system: call.io.system,
+    tools: call.io.tools ?? [],
+    messages: call.io.messages,
   }
 }
 
