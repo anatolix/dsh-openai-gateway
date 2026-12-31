@@ -302,7 +302,9 @@ export const inject = ['llm']
  *                    may send; the catalog advertises them too
  *   recordSessions — `true` stores every answered conversation as a DSH Session
  *                    (see session-recorder.js); the call log then links each
- *                    request to the Session holding it (default off)
+ *                    request to the Session holding it (default off). A request
+ *                    that says `"store": false` is served and logged like any
+ *                    other, and never stored
  *   sessionsDir    — directory those Sessions are grouped under as one
  *                    workspace (default: `conversations` beside the settings)
  */
@@ -761,7 +763,7 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
   call.trace = trace
 
   const outcome = await dispatchWithFailover(ctx, state, res, call, route, requested, trace, controller.signal, body)
-  if (state.sessions !== undefined && outcome?.answer !== undefined && trace.outcome === 'ok') {
+  if (keepsConversation(state, body) && outcome?.answer !== undefined && trace.outcome === 'ok') {
     exchange = {
       at: trace.at,
       answeredAt: Date.now(),
@@ -801,7 +803,8 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
  * The body is the chat-completions body the client would send next: `model`,
  * `messages`, and the same `tools` and `user`. Answers `{ session }`: the id
  * of the Session now holding that history, or `null` when recording is off,
- * the history continues no recorded conversation, or it could not be stored.
+ * the body says `"store": false`, the history continues no recorded
+ * conversation, or it could not be stored.
  * It never starts a Session, calls no model, and is not a row of the call log.
  */
 async function handleHistory(ctx, state, ttl, req, res, bodyLimit) {
@@ -812,7 +815,7 @@ async function handleHistory(ctx, state, ttl, req, res, bodyLimit) {
     sendError(res, 400, 'invalid_request_error', messageOf(error))
     return
   }
-  if (state.sessions === undefined) {
+  if (!keepsConversation(state, body)) {
     sendJson(res, 200, { session: null })
     return
   }
@@ -831,6 +834,20 @@ async function handleHistory(ctx, state, ttl, req, res, bodyLimit) {
   }
   const session = await state.sessions.note({ at: Date.now(), ...conversationOf(body, call) })
   sendJson(res, 200, { session: session ?? null })
+}
+
+/**
+ * Whether the conversation in `body` is kept as a Session: recording is on, and
+ * the client did not opt this request out with OpenAI's own `"store": false`.
+ *
+ * The opt-out exists for callers whose conversations are not worth keeping — a
+ * test suite replaying scripted dialogues would otherwise bury the real ones.
+ * It is per request, so such a caller needs no key or settings of its own. Only
+ * an explicit `false` counts: clients that leave `store` out, as most do, are
+ * recorded.
+ */
+function keepsConversation(state, body) {
+  return state.sessions !== undefined && body.store !== false
 }
 
 /** What identifies and fills a conversation for the recorder, from a request and its translation. */

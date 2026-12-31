@@ -23,7 +23,9 @@
  *  10. a streamed answer is recorded like a blocking one;
  *  11. a client that reports its history fills in its latest reply at once,
  *      without a model call or a call-log row, and its next request then
- *      appends only what is new; a history that continues nothing is ignored.
+ *      appends only what is new; a history that continues nothing is ignored;
+ *  12. a request that says `"store": false` is answered and logged, and neither
+ *      it nor a history reported the same way is stored.
  *
  * Run:  node tests/session-record.spec.mjs
  *       DSH_PACKAGES=<…/node_modules/@deepseek-ai> node tests/session-record.spec.mjs
@@ -429,6 +431,38 @@ await check('a reported history fills in the latest reply at once, and the next 
   // With recording off the route answers, and stores nothing.
   const off = mount({}, SCRIPT, store)
   assert.deepEqual(JSON.parse((await post(off.port, ask(FIRST), '/v1/sessions/history')).text), { session: null })
+})
+
+await check('a request that says "store": false is answered and logged, never stored', async () => {
+  const store = sessionStore()
+  const { port, webRoutes } = mount({ recordSessions: true }, SCRIPT, store)
+  const unkept = { store: false }
+
+  const answered = await post(port, ask(FIRST, unkept))
+  assert.equal(answered.status, 200)
+  assert.equal(JSON.parse(answered.text).choices[0].message.tool_calls[0].function.name, 'create')
+  const rows = await recentRows(webRoutes)
+  assert.equal(rows.length, 1, 'the request is missing from the call log')
+  assert.equal(rows[0].session, undefined, 'the call-log row links a Session')
+  assert.equal(store.sessions.size, 0, 'an opted-out conversation was stored')
+
+  // Its history, reported the same way, is not stored either — and starts nothing.
+  const reported = JSON.parse((await post(port, ask(SECOND.slice(0, 3), unkept), '/v1/sessions/history')).text)
+  assert.deepEqual(reported, { session: null })
+  assert.equal(store.sessions.size, 0)
+
+  // The opt-out is per request: the same conversation without it is recorded as usual,
+  // and a later opted-out request neither adds to that Session nor splits it.
+  await post(port, ask(FIRST))
+  const kept = (await linkedRow(webRoutes)).session
+  const length = store.sessions.get(kept).events.length
+  await post(port, ask(SECOND, unkept))
+  assert.equal(store.sessions.size, 1)
+  assert.equal(store.sessions.get(kept).events.length, length)
+  // Only `false` opts out: `true`, like leaving the field out, is recorded.
+  await post(port, ask([{ role: 'user', content: 'Another one' }], { store: true }))
+  assert.equal(store.sessions.size, 2)
+  validate(store)
 })
 
 for (const [ok, name] of results) console.log(`${ok ? 'ok  ' : 'FAIL'}  ${name}`)

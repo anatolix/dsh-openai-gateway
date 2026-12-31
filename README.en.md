@@ -227,6 +227,7 @@ The gateway is stateless, so by default nothing on the host remembers what a mod
 - **A Session you have open keeps updating.** While a recorded Session is open in the host it is written through the host, so the view follows the conversation. If you continue the conversation in the host yourself, the client's next request starts a new Session.
 - **Where they go.** The Sessions are grouped under one workspace, the directory `conversations` beside the gateway's settings (`sessionsDir` moves it). Images a client sends are already kept in the host attachment store and are referenced from there.
 - **Only answered requests are recorded.** A refused or failed request has its row in the call log and no Session. A session store that fails never fails the request: the row simply has no button.
+- **A request can opt out.** A chat-completions body that says `"store": false` — OpenAI's own field — is answered and logged like any other and never stored, and a history reported with it is ignored. Meant for test suites that replay scripted dialogues and would otherwise bury the real conversations. Only an explicit `false` opts out.
 
 ### Reporting what happened since
 
