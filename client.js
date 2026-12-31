@@ -173,6 +173,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"recent.moved": "降级后由该模型应答",
 			"recent.context": "上下文",
 			"recent.openSession": "打开记录了这次对话的会话",
+			"recent.openFailed": "打不开这个会话：它可能已被删除，或当前界面不提供会话视图",
 			"tab.overview": "概览",
 			"tab.routes": "路由",
 			"tab.tunnel": "隧道",
@@ -416,6 +417,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"recent.moved": "served after failover",
 			"recent.context": "Context",
 			"recent.openSession": "Open the session that recorded this conversation",
+			"recent.openFailed": "Could not open this session: it may have been deleted, or this interface has no session view",
 			"tab.overview": "Overview",
 			"tab.routes": "Routes",
 			"tab.tunnel": "Tunnel",
@@ -3077,6 +3079,12 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 				);
 			};
 
+			// Open the session a call was recorded in, and say so when the host cannot.
+			const openRecorded = async (session) => {
+				const opened = (await props.openSession?.(session)) === true;
+				setNotice(opened ? null : { scope: "usage", kind: "bad", text: t("recent.openFailed") });
+			};
+
 			// The call log grows a column only while a visible row has a recorded
 			// session: a gateway that records nothing keeps the table it had.
 			const hasSessions = recent.some((entry) => typeof entry?.session === "string");
@@ -3216,7 +3224,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 																				type: "button",
 																				className: "gw-btn is-quiet is-sm",
 																				title: t("recent.openSession"),
-																				onClick: () => props.openSession?.(entry.session),
+																				onClick: () => openRecorded(entry.session),
 																			},
 																			t("recent.context"),
 																		)
@@ -4777,13 +4785,22 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 
 			const t = ctx.locale.bind(NS);
 
-			// A recorded conversation opens in the host's own session view; a host
-			// without that service leaves the button inert.
-			const openSession = (id) => {
+			// A recorded conversation opens in the host's own session view. The
+			// gateway stores its sessions on the host side, and the page learns of
+			// a session only when it asks for the list — so a page older than the
+			// conversation has to ask again before it can open it. Resolves to
+			// whether the session was opened; never throws.
+			const openSession = async (id) => {
 				try {
-					ctx.get("uiWorkspace")?.openSession?.(id);
-				} catch {
-					/* opening a session must never break the dashboard */
+					const sessions = ctx.get("sessions");
+					if (sessions?.list?.getSnapshot?.()?.byId?.[id] === undefined) await sessions?.refresh?.();
+					const workspace = ctx.get("uiWorkspace");
+					if (typeof workspace?.openSession !== "function") return false;
+					workspace.openSession(id);
+					return true;
+				} catch (error) {
+					console.warn("dsh-openai-gateway: could not open the recorded session:", error);
+					return false;
 				}
 			};
 			// Called as a function, so the slot still mounts one component whose

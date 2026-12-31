@@ -647,6 +647,49 @@ await check('a call with a recorded session opens it; a log without one keeps it
   assert.deepEqual(opened, ['session-1'])
 })
 
+await check('opening a session recorded after the page loaded asks the host for its list first', async () => {
+  /* The gateway writes sessions on the host side, so a page that was already
+     open does not know them: without the refresh the click did nothing at all. */
+  const steps = []
+  const known = {}
+  const services = {
+    sessions: {
+      list: { getSnapshot: () => ({ byId: known }) },
+      refresh: async () => { steps.push('refresh'); known['session-new'] = {} },
+    },
+    uiWorkspace: {
+      openSession: (id) => {
+        if (known[id] === undefined) throw new Error('unknown session')
+        steps.push(`open ${id}`)
+      },
+    },
+  }
+  // Mount the plugin against these services; the page it registers carries its own opener.
+  let page
+  module.apply({
+    ...fakeCtx,
+    get: (key) => services[key],
+    slots: { inject: (_name, register) => register(), register: (spec, component) => { if (spec.name === 'main') page = component } },
+  })
+  HOOKS.slots = []
+  HOOKS.status = { ...STATUS, recent: [{ ...STATUS.recent[0], session: 'session-new' }] }
+  let opener
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) { for (const child of node) walk(child); return }
+    if (node.type === 'button' && node.props?.title === 'recent.openSession') opener = node.props.onClick
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(page({ t: (key) => key }))
+  assert.equal(typeof opener, 'function', 'the row offers no way to open its session')
+  await opener()
+  assert.deepEqual(steps, ['refresh', 'open session-new'])
+
+  // Already known: no second round-trip to the host.
+  await opener()
+  assert.deepEqual(steps, ['refresh', 'open session-new', 'open session-new'])
+})
+
 await check('an empty recent list says so', () => {
   const emptyTree = render({ ...STATUS, recent: [] })
   const emptyTexts = collect(emptyTree)
