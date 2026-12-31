@@ -16,8 +16,9 @@
  * plugin never talks to a vendor itself and never stores credentials: it
  * forwards to whatever the host already uses.
  *
- * Only `node:` builtins are imported, so the package resolves from any
- * installation layout (linked checkout or packed tarball).
+ * Only `node:` builtins and this package's own files are imported, so the
+ * package resolves from any installation layout (linked checkout or packed
+ * tarball).
  */
 import { Buffer } from 'node:buffer'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
@@ -26,6 +27,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import http from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createSessionRecorder } from './session-recorder.js'
 
 const PLUGIN_ID = 'dsh-openai-gateway'
 const STATUS_PATH = `/plugins/${PLUGIN_ID}/status`
@@ -297,6 +299,11 @@ export const inject = ['llm']
  *                    `ngrok` / `cloudflared` process itself
  *   aliases        — `{ "gpt-4o": "provider/model", … }` extra names a client
  *                    may send; the catalog advertises them too
+ *   recordSessions — `true` stores every answered conversation as a DSH Session
+ *                    (see session-recorder.js); the call log then links each
+ *                    request to the Session holding it (default off)
+ *   sessionsDir    — directory those Sessions are grouped under as one
+ *                    workspace (default: `conversations` beside the settings)
  */
 export function apply(ctx, config) {
   const settings = config ?? {}
@@ -388,6 +395,17 @@ export function apply(ctx, config) {
     // own words. Cleared the moment that target serves again: this answers
     // "which one is actually broken right now", not "has it ever failed".
     targetFaults: new Map(),
+    // Present only when conversations are recorded; absent, a request costs nothing extra.
+    sessions: settings.recordSessions === true
+      ? createSessionRecorder(ctx, {
+          dir: store.dir,
+          workspaceDir:
+            typeof settings.sessionsDir === 'string' && settings.sessionsDir.trim().length > 0
+              ? resolve(settings.sessionsDir.trim())
+              : join(store.dir, 'conversations'),
+          warn: (message) => logWarn(ctx, message),
+        })
+      : undefined,
     tunnel: {
       status: 'idle',
       provider: tunnelConfig.provider ?? null,
@@ -686,6 +704,8 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
   // every early return below is already covered.
   meterWrites(res, state)
 
+  // Set once the request has been answered, when conversations are recorded.
+  let exchange
   try {
     let call
     let route
@@ -735,7 +755,20 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
   trace.images = requestHasImages(body)
   call.trace = trace
 
-  await dispatchWithFailover(ctx, state, res, call, route, requested, trace, controller.signal, body)
+  const outcome = await dispatchWithFailover(ctx, state, res, call, route, requested, trace, controller.signal, body)
+  if (state.sessions !== undefined && outcome?.answer !== undefined && trace.outcome === 'ok') {
+    exchange = {
+      at: trace.at,
+      answeredAt: Date.now(),
+      user: typeof body.user === 'string' && body.user.trim().length > 0 ? body.user.trim() : undefined,
+      // What was served, which after a failover is not what the caller named.
+      config: { ...call.config, provider: trace.provider, model: trace.upstreamModel },
+      system: call.io.system,
+      tools: call.io.tools ?? [],
+      messages: call.io.messages,
+      answer: outcome.answer,
+    }
+  }
   } catch (error) {
     trace.outcome = 'error'
     trace.code = error?.code
@@ -746,6 +779,11 @@ async function handleChat(ctx, state, ttl, req, res, bodyLimit) {
     // response total is folded in here rather than inside the senders.
     foldOutBytes(res, state)
     recordRequest(ctx, state, trace)
+    // After the row is closed, so its duration stays the model's and not the disk's.
+    if (exchange !== undefined) {
+      trace.session = await state.sessions.record(exchange)
+      if (trace.session !== undefined) scheduleUsageFlush(ctx, state)
+    }
   }
 }
 
@@ -1977,43 +2015,47 @@ function startKeepAlive(res, flush, policy) {
 }
 
 /** Pull the whole stream through one prepared call. */
+/**
+ * Run one attempt and return what the model produced:
+ * `{ text, reasoning, tools: Map(index → { id, name, arguments }), usage, finish }`.
+ * `onChunk` sees every chunk as it arrives, for a sender that forwards them.
+ */
 async function consume(ctx, call, signal, { dropStop }, onChunk) {
   const prepared = await prepare(ctx, call, signal, { dropStop })
-  for await (const chunk of prepared.stream(prepared.options)) onChunk(chunk)
+  const answer = { text: '', reasoning: '', tools: new Map(), usage: undefined, finish: undefined }
+  for await (const chunk of prepared.stream(prepared.options)) {
+    switch (chunk.type) {
+      case 'text-delta':
+        answer.text += chunk.text
+        break
+      case 'reasoning-delta':
+        answer.reasoning += chunk.text
+        break
+      case 'tool-call-delta': {
+        const seen = answer.tools.get(chunk.index) ?? { id: '', name: '', arguments: '' }
+        seen.id += fieldDelta(seen.id, chunk.id)
+        seen.name += fieldDelta(seen.name, chunk.name)
+        seen.arguments += chunk.argumentsDelta ?? ''
+        answer.tools.set(chunk.index, seen)
+        break
+      }
+      case 'usage':
+        answer.usage = chunk.usage
+        break
+      case 'finish':
+        answer.finish = chunk.reason
+        break
+      default:
+        break
+    }
+    onChunk?.(chunk)
+  }
+  return answer
 }
 
 /** Non-streaming answer, retried once without `stop` if an adapter refuses it. */
 async function blockingCompletion(ctx, state, res, call, signal) {
-  const runOnce = async (dropStop) => {
-    const result = { text: '', reasoning: '', tools: new Map(), usage: undefined, finish: undefined }
-    await consume(ctx, call, signal, { dropStop }, (chunk) => {
-      switch (chunk.type) {
-        case 'text-delta':
-          result.text += chunk.text
-          break
-        case 'reasoning-delta':
-          result.reasoning += chunk.text
-          break
-        case 'tool-call-delta': {
-          const seen = result.tools.get(chunk.index) ?? { id: '', name: '', arguments: '' }
-          seen.id += fieldDelta(seen.id, chunk.id)
-          seen.name += fieldDelta(seen.name, chunk.name)
-          seen.arguments += chunk.argumentsDelta ?? ''
-          result.tools.set(chunk.index, seen)
-          break
-        }
-        case 'usage':
-          result.usage = chunk.usage
-          break
-        case 'finish':
-          result.finish = chunk.reason
-          break
-        default:
-          break
-      }
-    })
-    return result
-  }
+  const runOnce = (dropStop) => consume(ctx, call, signal, { dropStop })
 
   // Nothing has been written to the client yet, so a transient failure can be
   // retried exactly the way the host's agent loop would retry it.
@@ -2103,7 +2145,7 @@ async function blockingCompletion(ctx, state, res, call, signal) {
     ],
     ...(result.usage === undefined ? {} : { usage: openAiUsage(result.usage) }),
   })
-  return { ok: true }
+  return { ok: true, answer: result }
 }
 
 /**
@@ -2118,6 +2160,7 @@ async function streamCompletion(ctx, state, res, call, signal) {
   let open = false
   let usage
   let finish
+  let answer
 
   const write = (delta, finishReason) => {
     if (res.writableEnded) return
@@ -2163,7 +2206,7 @@ async function streamCompletion(ctx, state, res, call, signal) {
     // verbatim would make the caller accumulate "BashBashBash…"; send the suffix
     // instead, so appending once per field reconstructs exactly one value.
     const seenTools = new Map()
-    await consume(ctx, call, signal, { dropStop }, (chunk) => {
+    answer = await consume(ctx, call, signal, { dropStop }, (chunk) => {
       switch (chunk.type) {
         case 'text-delta':
           flush()
@@ -2327,7 +2370,7 @@ async function streamCompletion(ctx, state, res, call, signal) {
   }
   res.write('data: [DONE]\n\n')
   res.end()
-  return { ok: true }
+  return { ok: true, answer }
 }
 
 function openAiFinish(reason) {

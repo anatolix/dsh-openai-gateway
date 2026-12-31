@@ -189,10 +189,10 @@ const STATUS = {
 
 // `useState` slots fill in call order and the first one is the status document,
 // so seeding it before the render is exactly what "the page loaded" means here.
-function render(status) {
+function render(status, props = {}) {
   HOOKS.slots = []
   HOOKS.status = status
-  return pageComponent({ t: (key) => key })
+  return pageComponent({ t: (key) => key, ...props })
 }
 
 const rendered = render(STATUS)
@@ -619,6 +619,32 @@ await check('the pager follows the host page count, not the rows on screen', () 
     found.some((value) => value === 'recent.prev') && found.some((value) => value === 'recent.next'),
     'the pager has no navigation',
   )
+})
+
+await check('a call with a recorded session opens it; a log without one keeps its columns', () => {
+  /* The column exists only while a row has something to open, so a gateway
+     that records nothing shows the table it always had. */
+  assert.ok(!texts.includes('recent.context'), 'the context column appeared with no recorded session')
+
+  const opened = []
+  const tree = render(
+    { ...STATUS, recent: [{ ...STATUS.recent[0], session: 'session-1' }, STATUS.recent[1]] },
+    { openSession: (id) => opened.push(id) },
+  )
+  const buttons = []
+  const walk = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child)
+      return
+    }
+    if (node.type === 'button' && node.props?.title === 'recent.openSession') buttons.push(node)
+    for (const child of node.children ?? []) walk(child)
+  }
+  walk(tree)
+  assert.equal(buttons.length, 1, 'exactly the row with a session offers to open it')
+  buttons[0].props.onClick()
+  assert.deepEqual(opened, ['session-1'])
 })
 
 await check('an empty recent list says so', () => {

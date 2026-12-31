@@ -171,6 +171,8 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"recent.prev": "上一页",
 			"recent.next": "下一页",
 			"recent.moved": "降级后由该模型应答",
+			"recent.context": "上下文",
+			"recent.openSession": "打开记录了这次对话的会话",
 			"tab.overview": "概览",
 			"tab.routes": "路由",
 			"tab.tunnel": "隧道",
@@ -412,6 +414,8 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 			"recent.prev": "Previous",
 			"recent.next": "Next",
 			"recent.moved": "served after failover",
+			"recent.context": "Context",
+			"recent.openSession": "Open the session that recorded this conversation",
 			"tab.overview": "Overview",
 			"tab.routes": "Routes",
 			"tab.tunnel": "Tunnel",
@@ -904,6 +908,8 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
    on their units, which is what makes a token column scannable; the result
    badge is centred because it is a shape rather than prose. */
 [${STYLE_ATTR}] .gw-grid-recent { grid-template-columns: 70px minmax(0, 1fr) 84px 84px 78px 104px; }
+/* Only while a visible row has a recorded session to open. */
+[${STYLE_ATTR}] .gw-grid-recent.has-session { grid-template-columns: 70px minmax(0, 1fr) 84px 84px 78px 104px 84px; }
 [${STYLE_ATTR}] .gw-grid-recent > .gw-tnum,
 [${STYLE_ATTR}] .gw-grid-recent > .gw-th-num { text-align: right; }
 [${STYLE_ATTR}] .gw-grid-recent > .gw-tmid,
@@ -1969,6 +1975,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 	[${STYLE_ATTR}] .gw-picks { grid-template-columns: minmax(0, 1fr); }
 	[${STYLE_ATTR}] .gw-usage-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	[${STYLE_ATTR}] .gw-grid-recent { grid-template-columns: 64px minmax(0, 1fr) 76px; }
+	[${STYLE_ATTR}] .gw-grid-recent.has-session { grid-template-columns: 64px minmax(0, 1fr) 76px 76px; }
 	[${STYLE_ATTR}] .gw-grid-recent > :nth-child(3),
 	[${STYLE_ATTR}] .gw-grid-recent > :nth-child(4),
 	[${STYLE_ATTR}] .gw-grid-recent > :nth-child(5) { display: none; }
@@ -3070,6 +3077,11 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 				);
 			};
 
+			// The call log grows a column only while a visible row has a recorded
+			// session: a gateway that records nothing keeps the table it had.
+			const hasSessions = recent.some((entry) => typeof entry?.session === "string");
+			const recentGrid = hasSessions ? "gw-grid-recent has-session" : "gw-grid-recent";
+
 			const overviewPanel = () =>
 				h(
 					"div",
@@ -3124,13 +3136,14 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 										{ className: "gw-table" },
 										h(
 											"div",
-											{ className: "gw-trow gw-thead gw-grid-recent" },
+											{ className: `gw-trow gw-thead ${recentGrid}` },
 											h("span", { className: "gw-tnum gw-th-num" }, t("recent.time")),
 											h("span", null, t("recent.servedBy")),
 											h("span", { className: "gw-tnum gw-th-num" }, t("recent.input")),
 											h("span", { className: "gw-tnum gw-th-num" }, t("recent.cache")),
 											h("span", { className: "gw-tnum gw-th-num" }, t("recent.output")),
 											h("span", { className: "gw-th-mid" }, t("recent.result")),
+											hasSessions ? h("span", { className: "gw-th-mid" }, t("recent.context")) : null,
 										),
 										h(
 											"div",
@@ -3166,7 +3179,7 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 														: formatTokens(value);
 												return h(
 													"div",
-													{ className: "gw-trow gw-grid-recent", key: `${entry?.at ?? index}-${index}` },
+													{ className: `gw-trow ${recentGrid}`, key: `${entry?.at ?? index}-${index}` },
 													h("span", { className: "gw-tcell gw-tnum" }, clockOf(entry?.at)),
 													h(
 														"span",
@@ -3192,6 +3205,24 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 															ok ? t("recent.ok") : t("recent.failed"),
 														),
 													),
+													hasSessions
+														? h(
+																"span",
+																{ className: "gw-tcell gw-tmid" },
+																typeof entry?.session === "string"
+																	? h(
+																			"button",
+																			{
+																				type: "button",
+																				className: "gw-btn is-quiet is-sm",
+																				title: t("recent.openSession"),
+																				onClick: () => props.openSession?.(entry.session),
+																			},
+																			t("recent.context"),
+																		)
+																	: null,
+															)
+														: null,
 												);
 											}),
 										),
@@ -4746,9 +4777,22 @@ const USAGE_PATH = "/plugins/dsh-openai-gateway/usage";
 
 			const t = ctx.locale.bind(NS);
 
+			// A recorded conversation opens in the host's own session view; a host
+			// without that service leaves the button inert.
+			const openSession = (id) => {
+				try {
+					ctx.get("uiWorkspace")?.openSession?.(id);
+				} catch {
+					/* opening a session must never break the dashboard */
+				}
+			};
+			// Called as a function, so the slot still mounts one component whose
+			// hooks are the page's own.
+			const Page = (props) => GatewayPage({ openSession, ...props });
+
 			// The page the sidebar row opens: the `main` slot keyed by the row id.
 			ctx.slots.inject("main", () =>
-				ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS }, GatewayPage),
+				ctx.slots.register({ name: "main", key: PANEL_ID, locale: NS }, Page),
 			);
 
 			// The row itself, beside the host's own global pages. Its label is a

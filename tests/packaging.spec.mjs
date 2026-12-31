@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 
-const FILES = ['package.json', 'client.js', 'index.js', 'cordis.patch.yml']
+const FILES = ['package.json', 'client.js', 'index.js', 'session-recorder.js', 'cordis.patch.yml']
 
 for (const name of FILES) {
   const bytes = readFileSync(new URL(`../${name}`, import.meta.url))
@@ -35,7 +35,7 @@ assert.ok(manifest.dsh?.bundle?.patch !== undefined, 'the bundle patch is no lon
 /* The files the manifest ships must exist: a missing one only shows up as a
  * failed install, long after the edit. */
 import { existsSync } from 'node:fs'
-for (const entry of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg']) {
+for (const entry of ['index.js', 'session-recorder.js', 'client.js', 'cordis.patch.yml', 'icon.svg']) {
   assert.ok(existsSync(new URL(`../${entry}`, import.meta.url)), `${entry} is declared or referenced but missing`)
 }
 

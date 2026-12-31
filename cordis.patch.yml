@@ -13,6 +13,9 @@
 #   tunnel         — { provider: ngrok | cloudflared, autostart: true } to let
 #                    the plugin supervise a tunnel process itself
 #   aliases        — { "gpt-4o": "provider/model" } names a client may send
+#   recordSessions — true stores every answered conversation as a DSH Session,
+#                    opened from the call log (default off)
+#   sessionsDir    — directory those Sessions are grouped under as one workspace
 - insert:
     - id: dsh-openai-gateway
       name: dsh-openai-gateway

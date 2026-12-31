@@ -36,6 +36,7 @@ A standalone [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-ha
 - **Browser-friendly** — `/v1/*` answers CORS preflight itself (`OPTIONS` gets 204 without a key), so a web front end can treat it as an ordinary OpenAI endpoint.
 - **Loopback only** — binds `127.0.0.1`. The control routes the page uses additionally require a same-origin `POST` with a JSON content type. A tunnel connects to that loopback address, so you never have to bind `0.0.0.0`.
 - **Model aliases** — clients such as Cursor only send the model names they hard-code (`gpt-4o`, `claude-sonnet-5.5`, …). An alias maps such a name onto any `provider/model`; it also disambiguates a bare id that several providers share. Aliases are advertised in `/v1/models`, so a client's model picker sees them.
+- **Conversations as sessions (opt-in)** — with `recordSessions: true` every answered conversation is stored as a DSH Session, and each **Call overview** row opens the one holding it, so a context inspector can show exactly what the model was given.
 - **Public address / tunnel** — the page shows a **public URL** and a **local URL**. Either run a tunnel yourself and set `publicBaseUrl`, or let the plugin spawn `ngrok` / `cloudflared`, read the published URL from its output, and close the child when DSH exits.
 
 ## Supported provider plugins
@@ -210,6 +211,24 @@ On the page this is a multi-line box, one target per line. Behaviour:
 - **Failover only before the response commits.** Once a stream has sent its first delta the answer is partly delivered, so replaying it would either duplicate content or silently swap the model; that failure is reported instead.
 - The same target listed twice in one alias is deduplicated — trying one endpoint twice cannot succeed the second time, it only doubles the wait.
 
+## Recording conversations as sessions
+
+The gateway is stateless, so by default nothing on the host remembers what a model was actually given. With `recordSessions: true` on the bundle row, every answered conversation is stored as an ordinary DSH Session, and each row of **Call overview** gets a **Context** button that opens the Session holding that request. From there the host's own views apply: the chat, and a context inspector such as [`dsh-context`](https://github.com/bowenliang123/dsh-context) with the system prompt, the tool schemas, every message and the token composition per request.
+
+```yaml
+- id: dsh-openai-gateway
+  config:
+    recordSessions: true
+```
+
+- **One conversation is one Session.** A request continues a recorded Session when its history begins with exactly what that Session already holds — the same `user` field, system prompt and tools, and every earlier message. Anything else starts a new Session: a new chat, a history the client trimmed or rewrote, a changed prompt or tool list. A client that keeps several conversations apart should send the OpenAI `user` field; without it, two callers with identical histories share a Session.
+- **One request is one turn.** The turn holds what the request added to the history, then the model's answer. What the client did with the answer's tool calls is only known from its next request, so the answer is first stored with an empty result per call and the real result takes that place when it arrives. A context inspector lists that as a pruning event; nothing was removed.
+- **A Session you have open keeps updating.** While a recorded Session is open in the host it is written through the host, so the view follows the conversation. If you continue the conversation in the host yourself, the client's next request starts a new Session.
+- **Where they go.** The Sessions are grouped under one workspace, the directory `conversations` beside the gateway's settings (`sessionsDir` moves it). Images a client sends are already kept in the host attachment store and are referenced from there.
+- **Only answered requests are recorded.** A refused or failed request has its row in the call log and no Session. A session store that fails never fails the request: the row simply has no button.
+
+The Sessions hold everything a client sent, in full. They are stored like any other Session of this host and are not removed with the call log.
+
 ## Endpoints
 
 `/v1/*` is served by the gateway's own fixed port; the `/plugins/…` control routes live on the harness web server (same-origin, loopback-gated).
@@ -278,6 +297,8 @@ Optional keys on the bundle row:
 | `publicBaseUrl` | unset | The address external clients should use (e.g. `https://name.ngrok-free.dev/v1`). The page's public row and the curl example follow it; an unusable value is ignored |
 | `tunnel` | unset | `{ provider: "ngrok" \| "cloudflared", autostart: true }` — let the plugin supervise a tunnel process |
 | `aliases` | unset | `{ "name the client sends": ["provider/model", …] }` (a bare string works too); wins over the stored alias table |
+| `recordSessions` | `false` | Store every answered conversation as a DSH Session and link each call-log row to it; see [Recording conversations as sessions](#recording-conversations-as-sessions) |
+| `sessionsDir` | `conversations` beside the settings | Directory the recorded Sessions are grouped under as one workspace |
 
 ## Known limits
 
